@@ -1,0 +1,114 @@
+import type {
+  CreateRacePayload,
+  ImportCsvResponse,
+  LeaderboardEntry,
+  LiveStanding,
+  RaceDetail,
+  RaceSummary,
+  RunnerProfile,
+  RunnerSummary,
+} from '../types/api';
+
+const API_BASE = import.meta.env.VITE_API_BASE ?? '';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...init?.headers,
+    },
+    ...init,
+  });
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const err = (await res.json()) as { message?: string };
+      if (err.message) message = err.message;
+    } catch {
+      // keep default error message
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  listRaces(params?: { status?: string; surface?: string; q?: string }): Promise<RaceSummary[]> {
+    const search = new URLSearchParams();
+    if (params?.status) search.set('status', params.status);
+    if (params?.surface) search.set('surface', params.surface);
+    if (params?.q) search.set('q', params.q);
+    const qs = search.toString();
+    return request<RaceSummary[]>(`/api/races${qs ? `?${qs}` : ''}`);
+  },
+
+  getRaceDetail(slug: string): Promise<RaceDetail> {
+    return request<RaceDetail>(`/api/races/${encodeURIComponent(slug)}`);
+  },
+
+  createRace(payload: CreateRacePayload): Promise<RaceDetail> {
+    return request<RaceDetail>('/api/races', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getLeaderboard(
+    slug: string,
+    params?: { distanceId?: string; gender?: string; q?: string }
+  ): Promise<LeaderboardEntry[]> {
+    const search = new URLSearchParams();
+    if (params?.distanceId) search.set('distanceId', params.distanceId);
+    if (params?.gender) search.set('gender', params.gender);
+    if (params?.q) search.set('q', params.q);
+    const qs = search.toString();
+    return request<LeaderboardEntry[]>(
+      `/api/races/${encodeURIComponent(slug)}/leaderboard${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  getLiveStandings(slug: string, distanceId?: string): Promise<LiveStanding[]> {
+    const qs = distanceId ? `?distanceId=${encodeURIComponent(distanceId)}` : '';
+    return request<LiveStanding[]>(`/api/races/${encodeURIComponent(slug)}/live${qs}`);
+  },
+
+  searchRunners(q?: string): Promise<RunnerSummary[]> {
+    const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+    return request<RunnerSummary[]>(`/api/runners${qs}`);
+  },
+
+  getRunnerProfile(slug: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}`);
+  },
+
+  updateRunnerPrivacy(slug: string, hidden: boolean): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/privacy`, {
+      method: 'PATCH',
+      body: JSON.stringify({ hidden }),
+    });
+  },
+
+  importCsv(slug: string, raceDistanceId: string, csvContent: string): Promise<ImportCsvResponse> {
+    return request<ImportCsvResponse>(`/api/timing/races/${encodeURIComponent(slug)}/import-csv`, {
+      method: 'POST',
+      body: JSON.stringify({ raceDistanceId, csvContent }),
+    });
+  },
+
+  recordSplit(
+    slug: string,
+    checkpointId: string,
+    bibNumber: string,
+    elapsedTime?: string
+  ): Promise<LiveStanding[]> {
+    return request<LiveStanding[]>(`/api/timing/races/${encodeURIComponent(slug)}/splits`, {
+      method: 'POST',
+      body: JSON.stringify({
+        checkpointId,
+        bibNumber,
+        elapsedTime: elapsedTime?.trim() || undefined,
+      }),
+    });
+  },
+};

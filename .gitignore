@@ -3,8 +3,9 @@
 .env.local
 .env.*.local
 
-# Node / Next.js (for upcoming web app)
+# Node / Vite / React
 node_modules/
+dist/
 .next/
 out/
 npm-debug.log*

@@ -1,10 +1,33 @@
-# Architecture & School Subject Mapping
+# Architecture, OOP Principles & Database Design
 
-## Core Problem Solved
-Bulgarian running events are fragmented across dozens of slow, inconsistent websites and timing providers. **RunScore BG** unifies:
-1. A clean **Bulgarian Race Calendar** (road, trail, 5kmrun).
-2. **Unified Leaderboards & Live Checkpoint Standings** (SofaScore-style).
-3. **Runner Profiles & Personal Bests (PBs)** across different races, matching both Cyrillic and Latin spellings.
+## System Architecture
+
+```text
+React + TypeScript (Vite, :5173)
+        │  REST JSON (/api/*)
+        ▼
+Java 21 + Spring Boot 3 Backend (:8080)
+  ├── Controller Layer   (RaceController, RunnerController, TimingController)
+  ├── Service Layer      (RaceService, RunnerService, TimingService)
+  ├── Domain Layer       (Race hierarchy, RaceTime VO, RankingStrategy, TimingImporter)
+  └── Repository Layer   (RaceRepository, RunnerRepository, ResultRepository -> JDBC SQL)
+        │  JDBC (raw SQL + PostgreSQL Views)
+        ▼
+PostgreSQL 16 (Docker or Local, :5432)
+```
+
+---
+
+## OOP Principles Demonstrated in `backend/`
+
+| OOP Principle | Where It Lives in Code | What It Does |
+|---|---|---|
+| **Encapsulation** | `domain/model/RaceTime.java`, `Runner.java`, `RaceDistance.java` | Private immutable fields, invariant checks in constructors/factories (e.g., positive durations, valid clock ranges), and GDPR masking via `Runner.getDisplayName()`. |
+| **Abstraction** | `domain/model/Race.java`, `domain/importer/TimingImporter.java`, `domain/ranking/RankingStrategy.java`, `repository/*Repository.java` | Abstract base class and clean interfaces hiding implementation details from services and controllers. |
+| **Inheritance** | `RoadRace`, `TrailRace`, `TrackRace` extending `Race` | Shared event attributes & behavior live in `Race`; surface-specific logic lives in subclasses. |
+| **Polymorphism** | `Race.create(...)` + overridden `calculateDifficultyIndex(RaceDistance)` & `getSurfaceBadge()` | `RaceService` treats all races polymorphically as `Race`; `TrailRace` applies ITRA-inspired elevation weighting (`100m ≈ 1km × 1.15`), while `RoadRace` and `TrackRace` use their own formulas. |
+| **Strategy Pattern (Open/Closed)** | `TimingImporter` (`CsvTimingImporter`) & `RankingStrategy` (`StandardFinishRankingStrategy`, `LiveCheckpointRankingStrategy`) | Adding a new Bulgarian timing provider (e.g., `TracksportImporter` or `RaceTimingBgImporter`) requires adding a new class without modifying `TimingService`. |
+| **Dependency Inversion** | `RaceService` / `RunnerService` / `TimingService` depend on repository & importer interfaces | Controllers and services never depend directly on JDBC implementation details. |
 
 ---
 
@@ -77,19 +100,17 @@ erDiagram
 
 ---
 
-## How This Maps to School Subjects
+## REST API Endpoints
 
-### 1. Бази данни (Databases — PostgreSQL + Docker + SQL)
-- **Containerized PostgreSQL 16** via `docker-compose.yml` with automatic init scripts (`/docker-entrypoint-initdb.d`).
-- **3NF Relational Design** with primary keys, foreign keys (`ON DELETE CASCADE` / `RESTRICT`), `CHECK` constraints, and composite `UNIQUE` constraints.
-- **Performance Indexes** on frequent lookups (`status + start_date`, `normalized_name`, leaderboard sort columns).
-- **SQL Views, Custom Functions & Window Functions:** `RANK() OVER (PARTITION BY ...)`, `DISTINCT ON`, and aggregation queries in `db/init/01_schema.sql` and `db/queries/examples.sql`.
-
-### 2. ООП (Object-Oriented Programming — Java)
-When school OOP requirements are confirmed, a `backend-java/` (e.g., Spring Boot or pure Java + JDBC) service can connect directly to this exact PostgreSQL database and demonstrate core OOP principles naturally:
-- **Inheritance & Polymorphism:** Abstract `Race` base class with `RoadRace` and `TrailRace` subclasses (different scoring/elevation logic).
-- **Interfaces & Strategy Pattern:** `TimingFeedImporter` interface implemented by `CsvResultImporter`, `TracksportImporter`, `FiveKmRunImporter`.
-- **Encapsulation & Layered Architecture:** Domain models (`Runner`, `Result`, `SplitEvent`), Repositories, and Services.
-
-### 3. Разработка на софтуер (Software Development)
-- Clean Git workflow, modular repo structure, environment config (`.env.example`), automated DB bootstrap with Docker, and a mobile-first JS/TS web frontend (`web/` — planned next) consuming the API/DB.
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/races?status=&surface=&q=` | List races with polymorphic difficulty index & distances |
+| `GET` | `/api/races/{slug}` | Race detail, distances, and live checkpoints |
+| `POST` | `/api/races` | Create a new race + distances + default finish checkpoint |
+| `GET` | `/api/races/{slug}/leaderboard?distanceId=&gender=&q=` | Official leaderboard from PostgreSQL `v_race_leaderboard` view |
+| `GET` | `/api/races/{slug}/live?distanceId=` | Live standings from PostgreSQL `v_live_standings` view |
+| `GET` | `/api/runners?q=` | Search runners (supports Cyrillic and Latin via transliteration) |
+| `GET` | `/api/runners/{slug}` | Runner profile, Personal Bests (`v_runner_pbs`), and race history |
+| `PATCH` | `/api/runners/{slug}/privacy` | Toggle GDPR `is_hidden` flag |
+| `POST` | `/api/timing/races/{slug}/import-csv` | Bulk import CSV results via `TimingImporter` strategy |
+| `POST` | `/api/timing/races/{slug}/splits` | Record a volunteer live checkpoint split and return updated live standings |
