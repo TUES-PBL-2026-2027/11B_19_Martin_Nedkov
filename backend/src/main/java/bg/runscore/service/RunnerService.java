@@ -1,5 +1,6 @@
 package bg.runscore.service;
 
+import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.Runner;
@@ -38,7 +39,11 @@ public class RunnerService {
     }
 
     @Transactional
-    public RunnerProfileDto createRunner(CreateRunnerRequest request) {
+    public RunnerProfileDto createRunner(CreateRunnerRequest request, AuthenticatedUser actor) {
+        if (runnerRepository.findByUserId(actor.userId()).isPresent()) {
+            throw new IllegalArgumentException("Your account is already linked to a runner profile");
+        }
+
         String fullName = request.fullName().trim();
         String normalized = BulgarianTransliterator.normalizeName(fullName);
         Gender gender = Gender.fromDbValue(request.gender());
@@ -59,14 +64,42 @@ public class RunnerService {
                 request.birthYear(),
                 blankToNull(request.city()),
                 blankToNull(request.club()),
-                blankToNull(request.bio())
+                blankToNull(request.bio()),
+                actor.userId()
         );
-        return getRunnerProfile(slug);
+        return getRunnerProfile(slug, actor.userId());
     }
 
     @Transactional
-    public RunnerProfileDto updateProfile(String slug, UpdateRunnerProfileRequest request) {
+    public RunnerProfileDto claimRunner(String slug, AuthenticatedUser actor) {
         Runner runner = findRunnerOrThrow(slug);
+
+        if (runner.isOwnedBy(actor.userId())) {
+            return getRunnerProfile(slug, actor.userId());
+        }
+        if (runner.isClaimed()) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+        if (runnerRepository.findByUserId(actor.userId()).isPresent()) {
+            throw new IllegalArgumentException("Your account is already linked to a runner profile");
+        }
+
+        boolean claimed = runnerRepository.claimRunner(runner.getId(), actor.userId());
+        if (!claimed) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+        return getRunnerProfile(slug, actor.userId());
+    }
+
+    @Transactional
+    public RunnerProfileDto updateProfile(
+            String slug,
+            UpdateRunnerProfileRequest request,
+            AuthenticatedUser actor
+    ) {
+        Runner runner = findRunnerOrThrow(slug);
+        requireOwner(runner, actor);
+
         runnerRepository.updateProfile(
                 runner.getId(),
                 request.birthYear(),
@@ -74,11 +107,12 @@ public class RunnerService {
                 blankToNull(request.club()),
                 blankToNull(request.bio())
         );
-        return getRunnerProfile(slug);
+        return getRunnerProfile(slug, actor.userId());
     }
 
-    public RunnerProfileDto getRunnerProfile(String slug) {
+    public RunnerProfileDto getRunnerProfile(String slug, UUID viewerUserId) {
         Runner runner = findRunnerOrThrow(slug);
+        boolean ownedByCurrentUser = runner.isOwnedBy(viewerUserId);
 
         List<RunnerPbDto> allPbs = new ArrayList<>();
         if (!runner.isHidden()) {
@@ -101,6 +135,8 @@ public class RunnerService {
                 runner.getDisplayClub(),
                 runner.getDisplayBio(),
                 runner.isHidden(),
+                runner.isClaimed(),
+                ownedByCurrentUser,
                 runner.isStravaConnected(),
                 runner.isHidden() ? null : runner.getStravaAthleteId(),
                 allPbs,
@@ -109,8 +145,14 @@ public class RunnerService {
     }
 
     @Transactional
-    public RunnerProfileDto addPersonalRecord(String slug, CreatePersonalRecordRequest request) {
+    public RunnerProfileDto addPersonalRecord(
+            String slug,
+            CreatePersonalRecordRequest request,
+            AuthenticatedUser actor
+    ) {
         Runner runner = findRunnerOrThrow(slug);
+        requireOwner(runner, actor);
+
         RaceTime parsedTime = RaceTime.parse(request.time());
 
         // Manual entries are ALWAYS stored as SELF_REPORTED — official & Strava badges cannot be spoofed
@@ -125,24 +167,34 @@ public class RunnerService {
                 blankToNull(request.proofUrl()),
                 null
         );
-        return getRunnerProfile(slug);
+        return getRunnerProfile(slug, actor.userId());
     }
 
     @Transactional
-    public RunnerProfileDto deletePersonalRecord(String slug, UUID recordId) {
+    public RunnerProfileDto deletePersonalRecord(String slug, UUID recordId, AuthenticatedUser actor) {
         Runner runner = findRunnerOrThrow(slug);
+        requireOwner(runner, actor);
+
         boolean deleted = runnerRepository.deletePersonalRecord(runner.getId(), recordId);
         if (!deleted) {
             throw new ResourceNotFoundException("Personal record not found: " + recordId);
         }
-        return getRunnerProfile(slug);
+        return getRunnerProfile(slug, actor.userId());
     }
 
     @Transactional
-    public RunnerProfileDto updatePrivacy(String slug, boolean hidden) {
+    public RunnerProfileDto updatePrivacy(String slug, boolean hidden, AuthenticatedUser actor) {
         Runner runner = findRunnerOrThrow(slug);
+        requireOwner(runner, actor);
+
         runnerRepository.updatePrivacy(runner.getId(), hidden);
-        return getRunnerProfile(slug);
+        return getRunnerProfile(slug, actor.userId());
+    }
+
+    private void requireOwner(Runner runner, AuthenticatedUser actor) {
+        if (!runner.isOwnedBy(actor.userId())) {
+            throw new ForbiddenException("Only the profile owner can modify this profile");
+        }
     }
 
     private Runner findRunnerOrThrow(String slug) {

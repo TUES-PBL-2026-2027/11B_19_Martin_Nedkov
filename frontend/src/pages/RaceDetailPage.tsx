@@ -1,9 +1,10 @@
 import {
   ArrowLeft,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Flag,
-  Flame,
   MapPin,
   Medal,
   Mountain,
@@ -17,8 +18,10 @@ import { api } from '../api/client';
 import { StatusBadge, SurfaceBadge } from '../components/StatusBadge';
 import type { LeaderboardEntry, LiveStanding, RaceDetail } from '../types/api';
 
+const PAGE_SIZE = 50;
+
 function formatGapMs(gapMs: number): string {
-  if (gapMs <= 0) return 'Leader';
+  if (gapMs <= 0) return '—';
   const totalSec = Math.floor(gapMs / 1000);
   const hours = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
@@ -36,6 +39,7 @@ export function RaceDetailPage() {
   const [viewMode, setViewMode] = useState<'leaderboard' | 'live'>('leaderboard');
   const [genderFilter, setGenderFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [liveStandings, setLiveStandings] = useState<LiveStanding[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,12 +55,12 @@ export function RaceDetailPage() {
         if (!active) return;
         setRace(detail);
         if (detail.distances.length > 0) {
-          // Prefer a distance that matches active results (or first distance)
           const preferred =
             detail.distances.find((d) => d.label === '21.1 km') ?? detail.distances[0];
           setSelectedDistanceId(preferred.id);
         }
         setViewMode(detail.status === 'live' ? 'live' : 'leaderboard');
+        setPage(1);
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load race');
       } finally {
@@ -68,6 +72,10 @@ export function RaceDetailPage() {
       active = false;
     };
   }, [slug]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedDistanceId, genderFilter, search, viewMode]);
 
   useEffect(() => {
     if (!race) return;
@@ -107,16 +115,16 @@ export function RaceDetailPage() {
   }, [race, selectedDistanceId, viewMode, genderFilter, search]);
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-2xl border border-slate-800 bg-[#111927]" />;
+    return <div className="h-64 animate-pulse rounded-2xl border border-neutral-200 bg-white" />;
   }
 
   if (error || !race) {
     return (
       <div className="space-y-4">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-emerald-400 hover:underline">
+        <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FC4C02]">
           <ArrowLeft className="h-4 w-4" /> Back to races
         </Link>
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error ?? 'Race not found'}
         </div>
       </div>
@@ -132,144 +140,155 @@ export function RaceDetailPage() {
   const finishedEntries = leaderboard.filter((e) => e.finishTimeMs !== null);
   const leaderTimeMs = finishedEntries[0]?.finishTimeMs ?? null;
   const showPodium =
-    viewMode === 'leaderboard' && !search.trim() && finishedEntries.length >= 2;
+    viewMode === 'leaderboard' && !search.trim() && page === 1 && finishedEntries.length >= 2;
   const podiumEntries = finishedEntries.slice(0, 3);
 
+  const totalPages = Math.max(1, Math.ceil(leaderboard.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedLeaderboard = leaderboard.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Link
         to="/"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-emerald-400"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900"
       >
-        <ArrowLeft className="h-4 w-4" /> All Bulgarian Races
+        <ArrowLeft className="h-3.5 w-3.5" /> All Bulgarian races
       </Link>
 
-      {/* Race Header */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-[#131d2e] to-[#0d1421] p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={race.status} />
-            <SurfaceBadge surface={race.surface} label={race.surfaceBadge} />
-            {race.organizerName && (
-              <span className="text-xs font-medium text-slate-400">by {race.organizerName}</span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {race.registrationUrl && (
-              <a
-                href={race.registrationUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080d16] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
+      {/* Race Summary Header */}
+      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <div className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={race.status} />
+              <SurfaceBadge surface={race.surface} label={race.surfaceBadge} />
+              {race.organizerName && (
+                <span className="text-xs font-medium text-neutral-500">· {race.organizerName}</span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {race.registrationUrl && (
+                <a
+                  href={race.registrationUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                >
+                  Official site <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+              <Link
+                to={`/timing?race=${race.slug}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:border-neutral-300"
               >
-                Official Site <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+                <Radio className="h-3.5 w-3.5 text-[#FC4C02]" /> Organizer timing
+              </Link>
+            </div>
+          </div>
+
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">
+            {race.name}
+          </h1>
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-neutral-500">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 text-neutral-400" />
+              {race.city}
+              {race.region && race.region !== race.city ? `, ${race.region}` : ''}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="h-4 w-4 text-neutral-400" />
+              {new Date(race.startDate).toLocaleString('en-GB', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+            {activeDistance && activeDistance.elevationGainM > 0 && (
+              <span className="inline-flex items-center gap-1 font-medium text-[#B45309]">
+                <Mountain className="h-4 w-4" /> +{activeDistance.elevationGainM}m gain
+              </span>
             )}
-            <Link
-              to={`/timing?race=${race.slug}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25"
-            >
-              <Radio className="h-3.5 w-3.5" /> Open Timing Tool
-            </Link>
           </div>
         </div>
 
-        <h1 className="mt-3 text-2xl font-extrabold text-white sm:text-3xl">{race.name}</h1>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <MapPin className="h-4 w-4 text-slate-500" />
-            {race.city}
-            {race.region && race.region !== race.city ? `, ${race.region}` : ''}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar className="h-4 w-4 text-slate-500" />
-            {new Date(race.startDate).toLocaleString('bg-BG', {
-              day: '2-digit',
-              month: 'short',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
-          </span>
-          {activeDistance && (
-            <>
-              <span className="inline-flex items-center gap-1 text-amber-300">
-                <Mountain className="h-4 w-4" /> +{activeDistance.elevationGainM}m
-              </span>
-              <span className="inline-flex items-center gap-1 text-emerald-300">
-                <Flame className="h-4 w-4" /> Effort Index {activeDistance.difficultyIndex}
-              </span>
-            </>
-          )}
-        </div>
-
-        {/* Distance Tabs */}
+        {/* Underline Distance Tabs */}
         {race.distances.length > 0 && (
-          <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-800/90 pt-4">
-            {race.distances.map((dist) => (
-              <button
-                key={dist.id}
-                onClick={() => setSelectedDistanceId(dist.id)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  selectedDistanceId === dist.id
-                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                    : 'bg-[#080d16] text-slate-300 ring-1 ring-slate-700/80 hover:ring-slate-500'
-                }`}
-              >
-                {dist.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-6 border-t border-neutral-200 bg-neutral-50/70 px-6">
+            {race.distances.map((dist) => {
+              const active = selectedDistanceId === dist.id;
+              return (
+                <button
+                  key={dist.id}
+                  type="button"
+                  onClick={() => setSelectedDistanceId(dist.id)}
+                  className={`border-b-2 py-3 text-xs font-extrabold uppercase tracking-wide transition ${
+                    active
+                      ? 'border-[#FC4C02] text-neutral-900'
+                      : 'border-transparent text-neutral-500 hover:text-neutral-800'
+                  }`}
+                >
+                  {dist.label}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Mode Switch + Filters */}
+      {/* Mode Switch + Search / Gender Filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex rounded-xl border border-slate-800 bg-[#111927] p-1">
+        <div className="inline-flex rounded-xl border border-neutral-200 bg-white p-1 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           <button
+            type="button"
             onClick={() => setViewMode('live')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
               viewMode === 'live'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-neutral-900 text-white'
+                : 'text-neutral-500 hover:text-neutral-900'
             }`}
           >
-            <Radio className="h-3.5 w-3.5" />
+            <Radio className="h-3.5 w-3.5 text-[#FC4C02]" />
             Live Checkpoints
           </button>
           <button
+            type="button"
             onClick={() => setViewMode('leaderboard')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
               viewMode === 'leaderboard'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-neutral-900 text-white'
+                : 'text-neutral-500 hover:text-neutral-900'
             }`}
           >
             <Trophy className="h-3.5 w-3.5" />
-            Official Leaderboard
+            Official Results
           </button>
         </div>
 
         {viewMode === 'leaderboard' && (
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Find runner, bib, club..."
-                className="w-56 rounded-xl border border-slate-700/80 bg-[#111927] py-1.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500/60"
+                className="w-56 rounded-xl border border-neutral-200 bg-white py-1.5 pl-8 pr-3 text-xs text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02]"
               />
             </div>
             {['', 'M', 'F'].map((g) => (
               <button
                 key={g}
+                type="button"
                 onClick={() => setGenderFilter(g)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   genderFilter === g
-                    ? 'bg-slate-100 text-slate-950'
-                    : 'border border-slate-700 bg-[#111927] text-slate-300'
+                    ? 'bg-neutral-900 text-white'
+                    : 'border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900'
                 }`}
               >
                 {g === '' ? 'All' : g === 'M' ? 'Men' : 'Women'}
@@ -282,17 +301,16 @@ export function RaceDetailPage() {
       {/* LIVE VIEW */}
       {viewMode === 'live' ? (
         <div className="space-y-4">
-          {/* Course Checkpoint Stepper */}
           {distanceCheckpoints.length > 0 && (
-            <div className="rounded-2xl border border-slate-800 bg-[#111927] p-4">
+            <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
               <div className="mb-3 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-400">
-                  <Flag className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-neutral-500">
+                  <Flag className="h-3.5 w-3.5 text-[#FC4C02]" />
                   Course Checkpoints ({activeDistance?.label})
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                  Live polling (5s)
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#DC2626]">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-[#DC2626]" />
+                  Auto-updating live
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -305,19 +323,21 @@ export function RaceDetailPage() {
                       key={cp.id}
                       className={`rounded-xl border p-2.5 ${
                         runnersAtCp > 0
-                          ? 'border-emerald-500/40 bg-emerald-500/10'
-                          : 'border-slate-800 bg-[#0a101b]'
+                          ? 'border-orange-200 bg-orange-50/70'
+                          : 'border-neutral-200 bg-neutral-50'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-neutral-500">
                         <span>CP {cp.orderIndex}</span>
-                        <span className="font-mono-time text-amber-300">{cp.distanceKm} km</span>
+                        <span className="font-mono-time text-neutral-700">{cp.distanceKm} km</span>
                       </div>
-                      <div className="mt-1 truncate text-xs font-bold text-white">{cp.name}</div>
-                      <div className="mt-1 text-[11px] text-slate-400">
+                      <div className="mt-1 truncate text-xs font-bold text-neutral-900">
+                        {cp.name}
+                      </div>
+                      <div className="mt-1 text-[11px] text-neutral-500">
                         {runnersAtCp > 0 ? (
-                          <span className="font-semibold text-emerald-300">
-                            {runnersAtCp} runner{runnersAtCp > 1 ? 's' : ''} here
+                          <span className="font-semibold text-[#FC4C02]">
+                            {runnersAtCp} runner{runnersAtCp > 1 ? 's' : ''}
                           </span>
                         ) : (
                           'Waiting'
@@ -330,31 +350,23 @@ export function RaceDetailPage() {
             </div>
           )}
 
-          {/* Live Standings Table */}
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#111927]">
+          <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-800 bg-[#0b1220] text-xs uppercase tracking-wider text-slate-400">
+                <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                   <tr>
                     <th className="px-4 py-3">#</th>
                     <th className="px-4 py-3">Runner</th>
-                    <th className="px-4 py-3">Course Progress</th>
+                    <th className="px-4 py-3">Checkpoint progress</th>
                     <th className="px-4 py-3 text-right">Elapsed</th>
                     <th className="px-4 py-3 text-right">Pace</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-neutral-100">
                   {liveStandings.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                        No live splits recorded yet for this distance. Use{' '}
-                        <Link
-                          to={`/timing?race=${race.slug}`}
-                          className="font-semibold text-emerald-400 underline"
-                        >
-                          Timing Hub
-                        </Link>{' '}
-                        to record a checkpoint split.
+                      <td colSpan={5} className="px-4 py-10 text-center text-sm text-neutral-500">
+                        No live splits recorded yet for this distance.
                       </td>
                     </tr>
                   ) : (
@@ -364,41 +376,41 @@ export function RaceDetailPage() {
                         Math.round((row.lastCheckpointKm / totalDistanceKm) * 100)
                       );
                       return (
-                        <tr key={`${row.bibNumber}-${row.liveRank}`} className="hover:bg-slate-800/40">
-                          <td className="px-4 py-3.5 font-mono-time font-extrabold text-emerald-400">
+                        <tr key={`${row.bibNumber}-${row.liveRank}`} className="hover:bg-neutral-50">
+                          <td className="px-4 py-3 font-mono-time font-extrabold text-[#FC4C02]">
                             {row.liveRank}
                           </td>
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-time text-xs text-slate-300">
+                              <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono-time text-xs text-neutral-600">
                                 #{row.bibNumber}
                               </span>
-                              <span className="font-bold text-white">{row.runnerName}</span>
+                              <span className="font-bold text-neutral-900">{row.runnerName}</span>
                             </div>
-                            <div className="mt-0.5 text-xs text-slate-400">
-                              {row.gender} {row.club ? `• ${row.club}` : ''}
+                            <div className="mt-0.5 text-xs text-neutral-500">
+                              {row.gender} {row.club ? `· ${row.club}` : ''}
                             </div>
                           </td>
-                          <td className="min-w-[200px] px-4 py-3.5">
+                          <td className="min-w-[200px] px-4 py-3">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-semibold text-amber-300">
+                              <span className="font-semibold text-neutral-800">
                                 {row.lastCheckpointName}
                               </span>
-                              <span className="font-mono-time text-slate-400">
+                              <span className="font-mono-time text-neutral-500">
                                 {row.lastCheckpointKm} km ({pct}%)
                               </span>
                             </div>
-                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300"
+                                className="h-full rounded-full bg-[#FC4C02]"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
                           </td>
-                          <td className="px-4 py-3.5 text-right font-mono-time font-bold text-white">
+                          <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
                             {row.elapsedFormatted}
                           </td>
-                          <td className="px-4 py-3.5 text-right font-mono-time text-emerald-300">
+                          <td className="px-4 py-3 text-right font-mono-time text-neutral-600">
                             {row.currentPacePerKm ? `${row.currentPacePerKm} /km` : '—'}
                           </td>
                         </tr>
@@ -411,49 +423,48 @@ export function RaceDetailPage() {
           </div>
         </div>
       ) : (
-        /* OFFICIAL LEADERBOARD VIEW */
+        /* OFFICIAL RESULTS VIEW */
         <div className="space-y-4">
-          {/* Top 3 Podium Strip */}
           {showPodium && (
             <div className="grid gap-3 sm:grid-cols-3">
               {podiumEntries.map((entry, idx) => {
-                const medalStyle =
+                const borderAccent =
                   idx === 0
-                    ? 'border-amber-400/40 bg-gradient-to-b from-amber-500/15 to-[#111927]'
+                    ? 'border-l-4 border-l-amber-400'
                     : idx === 1
-                      ? 'border-slate-400/30 bg-gradient-to-b from-slate-400/10 to-[#111927]'
-                      : 'border-amber-700/40 bg-gradient-to-b from-amber-700/15 to-[#111927]';
-                const badgeColor =
+                      ? 'border-l-4 border-l-neutral-400'
+                      : 'border-l-4 border-l-amber-700';
+                const labelColor =
                   idx === 0
-                    ? 'text-amber-300'
+                    ? 'text-[#B45309]'
                     : idx === 1
-                      ? 'text-slate-200'
-                      : 'text-amber-500';
+                      ? 'text-neutral-600'
+                      : 'text-amber-800';
                 return (
                   <Link
                     key={entry.resultId}
                     to={`/runners/${entry.runnerSlug}`}
-                    className={`rounded-2xl border p-4 transition hover:brightness-110 ${medalStyle}`}
+                    className={`rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 ${borderAccent}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className={`inline-flex items-center gap-1 text-xs font-extrabold ${badgeColor}`}>
-                        <Medal className="h-4 w-4" /> #{entry.overallRank} Place
+                      <span className={`inline-flex items-center gap-1 text-xs font-extrabold ${labelColor}`}>
+                        <Medal className="h-3.5 w-3.5" /> #{entry.overallRank} Place
                       </span>
-                      <span className="font-mono-time text-xs text-slate-400">
+                      <span className="font-mono-time text-xs text-neutral-400">
                         {entry.bibNumber ? `#${entry.bibNumber}` : ''}
                       </span>
                     </div>
-                    <div className="mt-2 truncate text-base font-extrabold text-white">
+                    <div className="mt-2 truncate text-base font-extrabold text-neutral-900">
                       {entry.runnerName}
                     </div>
-                    <div className="text-xs text-slate-400">
+                    <div className="text-xs text-neutral-500">
                       {entry.club ?? entry.category ?? entry.gender}
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between border-t border-slate-800/80 pt-2.5">
-                      <span className="font-mono-time text-xl font-extrabold text-white">
+                    <div className="mt-3 flex items-baseline justify-between border-t border-neutral-100 pt-2.5">
+                      <span className="font-mono-time text-lg font-extrabold text-neutral-900">
                         {entry.finishTimeFormatted}
                       </span>
-                      <span className="font-mono-time text-xs font-semibold text-emerald-300">
+                      <span className="font-mono-time text-xs font-semibold text-neutral-500">
                         {entry.pacePerKm} /km
                       </span>
                     </div>
@@ -463,86 +474,76 @@ export function RaceDetailPage() {
             </div>
           )}
 
-          {/* Full Table */}
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#111927]">
+          <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-800 bg-[#0b1220] text-xs uppercase tracking-wider text-slate-400">
+                <thead className="sticky top-0 border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                   <tr>
                     <th className="px-4 py-3">Rank</th>
                     <th className="px-4 py-3">Bib</th>
                     <th className="px-4 py-3">Runner</th>
-                    <th className="px-4 py-3">Cat / Gen</th>
+                    <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3 text-right">Time</th>
                     <th className="px-4 py-3 text-right">Gap</th>
                     <th className="px-4 py-3 text-right">Pace</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {leaderboard.length === 0 ? (
+                <tbody className="divide-y divide-neutral-100">
+                  {pagedLeaderboard.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                        No results recorded for this distance yet. Import CSV results in{' '}
-                        <Link
-                          to={`/timing?race=${race.slug}`}
-                          className="font-semibold text-emerald-400 underline"
-                        >
-                          Timing Hub
-                        </Link>
-                        .
+                      <td colSpan={7} className="px-4 py-10 text-center text-sm text-neutral-500">
+                        No official results recorded for this distance yet.
                       </td>
                     </tr>
                   ) : (
-                    leaderboard.map((row) => (
-                      <tr key={row.resultId} className="hover:bg-slate-800/40">
-                        <td className="px-4 py-3 font-mono-time font-bold">
+                    pagedLeaderboard.map((row) => (
+                      <tr key={row.resultId} className="hover:bg-neutral-50">
+                        <td className="px-4 py-3 font-mono-time text-xs font-extrabold">
                           {row.overallRank ? (
                             <span
                               className={
                                 row.overallRank === 1
-                                  ? 'text-amber-400'
-                                  : row.overallRank === 2
-                                    ? 'text-slate-200'
-                                    : row.overallRank === 3
-                                      ? 'text-amber-600'
-                                      : 'text-slate-400'
+                                  ? 'text-[#B45309]'
+                                  : row.overallRank <= 3
+                                    ? 'text-neutral-900'
+                                    : 'text-neutral-500'
                               }
                             >
                               {row.overallRank}
                             </span>
                           ) : (
-                            <span className="text-xs uppercase text-slate-500">{row.status}</span>
+                            <span className="uppercase text-neutral-400">{row.status}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-mono-time text-slate-400">
+                        <td className="px-4 py-3 font-mono-time text-xs text-neutral-400">
                           {row.bibNumber ? `#${row.bibNumber}` : '—'}
                         </td>
                         <td className="px-4 py-3">
                           <Link
                             to={`/runners/${row.runnerSlug}`}
-                            className="font-semibold text-white hover:text-emerald-400"
+                            className="font-semibold text-neutral-900 hover:text-[#FC4C02]"
                           >
                             {row.runnerName}
                           </Link>
-                          {row.club && <div className="text-xs text-slate-400">{row.club}</div>}
+                          {row.club && <div className="text-xs text-neutral-500">{row.club}</div>}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-300">
-                          <div>{row.category ?? row.gender}</div>
+                        <td className="px-4 py-3 text-xs text-neutral-600">
+                          <span>{row.category ?? row.gender}</span>
                           {row.genderRank && (
-                            <div className="text-slate-500">
-                              {row.gender} #{row.genderRank}
-                            </div>
+                            <span className="ml-1.5 text-neutral-400">
+                              ({row.gender} #{row.genderRank})
+                            </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono-time font-bold text-white">
+                        <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
                           {row.finishTimeFormatted ?? '—'}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono-time text-xs text-slate-400">
+                        <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-400">
                           {row.finishTimeMs !== null && leaderTimeMs !== null
                             ? formatGapMs(row.finishTimeMs - leaderTimeMs)
                             : '—'}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono-time text-emerald-300">
+                        <td className="px-4 py-3 text-right font-mono-time text-xs font-semibold text-neutral-600">
                           {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
                         </td>
                       </tr>
@@ -551,6 +552,38 @@ export function RaceDetailPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Clean Pagination Bar */}
+            {leaderboard.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600">
+                <span>
+                  Showing {(safePage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(safePage * PAGE_SIZE, leaderboard.length)} of {leaderboard.length}{' '}
+                  finishers
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                  </button>
+                  <span className="px-2 font-mono-time font-semibold">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                  >
+                    Next <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -13,12 +13,14 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type { RunnerPb, RunnerProfile, StravaStatus } from '../types/api';
 
 const PRESET_DISTANCES = [
@@ -32,6 +34,8 @@ const PRESET_DISTANCES = [
 export function RunnerProfilePage() {
   const { slug = '' } = useParams();
   const [searchParams] = useSearchParams();
+  const { user, openAuthModal, refreshMe } = useAuth();
+
   const [profile, setProfile] = useState<RunnerProfile | null>(null);
   const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,11 +71,33 @@ export function RunnerProfilePage() {
   useEffect(() => {
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
+  }, [slug, user?.id]);
+
+  const handleClaimProfile = async () => {
+    if (!profile) return;
+    if (!user) {
+      openAuthModal('login');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const claimed = await api.claimRunner(profile.slug);
+      setProfile(claimed);
+      await refreshMe();
+      setNotice('Profile claimed! You can now edit your details, add PRs, and connect Strava.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not claim profile');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleTogglePrivacy = async () => {
     if (!profile) return;
     setBusy(true);
+    setError(null);
     try {
       setProfile(await api.updateRunnerPrivacy(profile.slug, !profile.hidden));
     } catch (err) {
@@ -128,16 +154,16 @@ export function RunnerProfilePage() {
   };
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-2xl border border-slate-800 bg-[#111927]" />;
+    return <div className="h-64 animate-pulse rounded-2xl border border-neutral-200 bg-white" />;
   }
 
   if (error && !profile) {
     return (
       <div className="space-y-4">
-        <Link to="/runners" className="inline-flex items-center gap-1.5 text-sm text-emerald-400">
+        <Link to="/runners" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FC4C02]">
           <ArrowLeft className="h-4 w-4" /> Back to runners
         </Link>
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error}
         </div>
       </div>
@@ -146,6 +172,7 @@ export function RunnerProfilePage() {
 
   if (!profile) return null;
 
+  const isOwner = profile.ownedByCurrentUser;
   const finishedRaces = profile.raceHistory.filter((r) => r.status === 'finished');
   const totalKmRaced = finishedRaces.reduce((sum, r) => sum + Number(r.distanceKm), 0);
   const bestRank = finishedRaces.reduce<number | null>(
@@ -160,200 +187,232 @@ export function RunnerProfilePage() {
     .join('');
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Link
         to="/runners"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-emerald-400"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900"
       >
-        <ArrowLeft className="h-4 w-4" /> All Runners
+        <ArrowLeft className="h-3.5 w-3.5" /> All Runners
       </Link>
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-200">
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
           {notice}
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
           {error}
         </div>
       )}
 
+      {/* Claim Banner when unclaimed */}
+      {!profile.claimed && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-orange-200 bg-orange-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-bold text-neutral-900">Is this your athlete profile?</p>
+            <p className="mt-0.5 text-xs text-neutral-600">
+              Claim this profile to edit your club and bio, add PRs, verify runs via Strava, or manage your privacy.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleClaimProfile()}
+            disabled={busy}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
+          >
+            <UserCheck className="h-4 w-4" />
+            {user ? 'Claim this profile' : 'Sign in to claim'}
+          </button>
+        </div>
+      )}
+
       {/* Athlete Hero Card */}
-      <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-[#131d2e] to-[#0d1421] p-6 shadow-xl">
+      <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-xl font-extrabold text-emerald-300 ring-1 ring-emerald-500/30">
-              {profile.hidden ? <Shield className="h-7 w-7" /> : initials}
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-neutral-100 text-xl font-extrabold text-neutral-800">
+              {profile.hidden ? <Shield className="h-7 w-7 text-neutral-400" /> : initials}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+                <h1 className="text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">
                   {profile.displayName}
                 </h1>
+                {profile.claimed && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#15803D] ring-1 ring-emerald-200">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Verified Athlete
+                  </span>
+                )}
                 {profile.stravaConnected && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-2.5 py-0.5 text-xs font-bold text-orange-300 ring-1 ring-orange-500/30">
-                    <ShieldCheck className="h-3.5 w-3.5" /> Strava Linked
+                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-bold text-[#FC4C02] ring-1 ring-orange-200">
+                    Strava Linked
                   </span>
                 )}
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm text-slate-400">
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-200">
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm text-neutral-500">
+                <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-bold text-neutral-700">
                   {profile.gender}
                 </span>
                 {profile.birthYear && <span>Born {profile.birthYear}</span>}
                 {profile.club && (
                   <span className="inline-flex items-center gap-1">
-                    <Users className="h-4 w-4 text-slate-500" /> {profile.club}
+                    <Users className="h-4 w-4 text-neutral-400" /> {profile.club}
                   </span>
                 )}
                 {profile.city && (
                   <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-4 w-4 text-slate-500" /> {profile.city}
+                    <MapPin className="h-4 w-4 text-neutral-400" /> {profile.city}
                   </span>
                 )}
               </div>
-              {profile.bio && <p className="mt-2.5 max-w-2xl text-sm text-slate-300">{profile.bio}</p>}
+
+              {profile.bio && (
+                <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-neutral-700">
+                  {profile.bio}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setShowEditProfile(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#080d16] px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-emerald-500"
-            >
-              <Pencil className="h-3.5 w-3.5" /> Edit Profile
-            </button>
-            <button
-              onClick={handleTogglePrivacy}
-              disabled={busy}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                profile.hidden
-                  ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
-                  : 'border border-slate-700 bg-[#080d16] text-slate-300 hover:border-slate-500'
-              }`}
-            >
-              {profile.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              {profile.hidden ? 'Restore GDPR' : 'Hide Profile'}
-            </button>
-          </div>
+          {isOwner && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEditProfile(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit profile
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleTogglePrivacy()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
+              >
+                {profile.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                {profile.hidden ? 'Restore public profile' : 'Hide profile (GDPR)'}
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Summary Stat Bar */}
-        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-800/90 pt-4">
-          <div className="rounded-xl bg-[#0a101b] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        {/* Summary Metrics */}
+        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-neutral-100 pt-4">
+          <div className="rounded-xl bg-[#F5F6F8] p-3.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
               Official Races
             </div>
-            <div className="mt-1 font-mono-time text-2xl font-extrabold text-white">
+            <div className="mt-1 font-mono-time text-2xl font-extrabold text-neutral-900">
               {finishedRaces.length}
             </div>
           </div>
-          <div className="rounded-xl bg-[#0a101b] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Official Race km
+          <div className="rounded-xl bg-[#F5F6F8] p-3.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+              Race Distance
             </div>
-            <div className="mt-1 font-mono-time text-2xl font-extrabold text-emerald-400">
-              {totalKmRaced.toFixed(1)}{' '}
-              <span className="text-sm font-semibold text-slate-400">km</span>
+            <div className="mt-1 font-mono-time text-2xl font-extrabold text-neutral-900">
+              {totalKmRaced.toFixed(1)} <span className="text-sm font-semibold text-neutral-500">km</span>
             </div>
           </div>
-          <div className="rounded-xl bg-[#0a101b] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl bg-[#F5F6F8] p-3.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
               Best Finish
             </div>
-            <div className="mt-1 font-mono-time text-2xl font-extrabold text-amber-300">
+            <div className="mt-1 font-mono-time text-2xl font-extrabold text-[#B45309]">
               {bestRank ? `#${bestRank}` : '—'}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Strava Anti-Cheat Verification Banner */}
-      <div className="rounded-2xl border border-orange-500/30 bg-gradient-to-r from-orange-500/10 via-[#111927] to-[#111927] p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-extrabold text-orange-300">
-              <ShieldCheck className="h-4 w-4" />
-              Anti-Cheat PR Verification via Strava
+      {/* Owner-only Strava Verification Card */}
+      {isOwner && (
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-extrabold text-neutral-900">
+                <ShieldCheck className="h-4 w-4 text-[#FC4C02]" />
+                Strava GPS Verification
+              </div>
+              <p className="mt-1 text-xs text-neutral-500">
+                Sync GPS-recorded runs directly from Strava to earn verified PR badges (manual activities are excluded).
+              </p>
             </div>
-            <p className="mt-1 text-xs text-slate-300">
-              Connect Strava to import GPS-recorded runs automatically (manual Strava entries are
-              rejected so PR badges cannot be faked).
-            </p>
+            {profile.stravaConnected ? (
+              <button
+                type="button"
+                onClick={() => void handleSyncStrava()}
+                disabled={busy}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#FC4C02] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Sync Strava PRs
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConnectStrava()}
+                disabled={busy}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#FC4C02] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
+              >
+                Connect Strava
+              </button>
+            )}
           </div>
-          {profile.stravaConnected ? (
-            <button
-              onClick={handleSyncStrava}
-              disabled={busy}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-orange-400 disabled:opacity-60"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Sync Verified PRs from Strava
-            </button>
-          ) : (
-            <button
-              onClick={handleConnectStrava}
-              disabled={busy}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:bg-orange-400 disabled:opacity-60"
-            >
-              Connect Strava Account
-            </button>
+
+          {showStravaGuide && !stravaStatus?.configured && (
+            <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-600">
+              <p className="font-bold text-neutral-900">Enable Live Strava OAuth:</p>
+              <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                <li>
+                  Create a free app at{' '}
+                  <a
+                    href="https://www.strava.com/settings/api"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#FC4C02] underline"
+                  >
+                    strava.com/settings/api
+                  </a>{' '}
+                  with Authorization Callback Domain <code>localhost</code>.
+                </li>
+                <li>
+                  Set <code>STRAVA_CLIENT_ID</code> and <code>STRAVA_CLIENT_SECRET</code> in your
+                  environment before starting the backend.
+                </li>
+              </ol>
+            </div>
           )}
         </div>
-
-        {showStravaGuide && !stravaStatus?.configured && (
-          <div className="mt-3 rounded-xl border border-orange-500/20 bg-[#080d16] p-3.5 text-xs text-slate-300">
-            <p className="font-bold text-orange-300">
-              2-Minute Setup to Activate Live Strava OAuth on Your Machine:
-            </p>
-            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-slate-400">
-              <li>
-                Create a free app at{' '}
-                <a
-                  href="https://www.strava.com/settings/api"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-orange-300 underline"
-                >
-                  strava.com/settings/api
-                </a>{' '}
-                with Authorization Callback Domain: <code className="text-slate-200">localhost</code>
-              </li>
-              <li>
-                Set <code className="text-emerald-300">STRAVA_CLIENT_ID</code> and{' '}
-                <code className="text-emerald-300">STRAVA_CLIENT_SECRET</code> in your backend terminal, then restart Spring Boot.
-              </li>
-              <li>Click <strong>Connect Strava Account</strong> again — OAuth2 + GPS PR verification is already wired!</li>
-            </ol>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Personal Bests */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-white">
-            <Award className="h-5 w-5 text-amber-400" />
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-neutral-900">
+            <Award className="h-5 w-5 text-[#FC4C02]" />
             Personal Bests (PRs)
           </h2>
-          {!profile.hidden && (
+          {isOwner && !profile.hidden && (
             <button
+              type="button"
               onClick={() => setShowAddPr(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-neutral-800"
             >
-              <Plus className="h-4 w-4" /> Add PR
+              <Plus className="h-3.5 w-3.5" /> Add PR
             </button>
           )}
         </div>
 
         {profile.personalBests.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800 bg-[#111927] p-6 text-sm text-slate-400">
+          <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-sm text-neutral-500">
             {profile.hidden
-              ? 'Personal bests are hidden while GDPR privacy mode is active.'
-              : 'No PRs yet. Finish an official race, connect Strava, or add a self-reported PR above.'}
+              ? 'Personal bests are hidden while privacy mode is enabled.'
+              : 'No personal records logged yet.'}
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -361,7 +420,7 @@ export function RunnerProfilePage() {
               <PbCard
                 key={pb.id ?? `${pb.distanceLabel}-${pb.verificationSource}-${idx}`}
                 pb={pb}
-                onDelete={pb.id ? () => void handleDeletePr(pb.id!) : undefined}
+                onDelete={isOwner && pb.id ? () => void handleDeletePr(pb.id!) : undefined}
               />
             ))}
           </div>
@@ -370,14 +429,14 @@ export function RunnerProfilePage() {
 
       {/* Race History */}
       <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-white">
-          <Trophy className="h-5 w-5 text-emerald-400" />
+        <h2 className="flex items-center gap-2 text-base font-extrabold text-neutral-900">
+          <Trophy className="h-5 w-5 text-[#FC4C02]" />
           Official Race History ({profile.raceHistory.length})
         </h2>
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#111927]">
+        <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-[#0b1220] text-xs uppercase tracking-wider text-slate-400">
+              <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Race</th>
@@ -387,41 +446,45 @@ export function RunnerProfilePage() {
                   <th className="px-4 py-3 text-right">Pace</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-neutral-100">
                 {profile.raceHistory.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-neutral-500">
                       No official races linked yet.
                     </td>
                   </tr>
                 ) : (
                   profile.raceHistory.map((item, idx) => (
-                    <tr key={`${item.raceSlug}-${idx}`} className="hover:bg-slate-800/40">
-                      <td className="px-4 py-3 text-xs text-slate-400">
-                        {new Date(item.startDate).toLocaleDateString('bg-BG')}
+                    <tr key={`${item.raceSlug}-${idx}`} className="hover:bg-neutral-50">
+                      <td className="px-4 py-3 text-xs text-neutral-500">
+                        {new Date(item.startDate).toLocaleDateString('en-GB', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
                       </td>
                       <td className="px-4 py-3 font-semibold">
                         <Link
                           to={`/races/${item.raceSlug}`}
-                          className="text-white hover:text-emerald-400"
+                          className="text-neutral-900 hover:text-[#FC4C02]"
                         >
                           {item.raceName}
                         </Link>
                       </td>
-                      <td className="px-4 py-3 font-mono-time text-xs text-slate-300">
+                      <td className="px-4 py-3 font-mono-time text-xs text-neutral-600">
                         {item.distanceLabel}
                       </td>
                       <td className="px-4 py-3 font-mono-time text-xs">
                         {item.overallRank ? (
-                          <span className="font-bold text-emerald-400">#{item.overallRank}</span>
+                          <span className="font-bold text-neutral-900">#{item.overallRank}</span>
                         ) : (
-                          <span className="uppercase text-slate-500">{item.status}</span>
+                          <span className="uppercase text-neutral-400">{item.status}</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono-time font-bold text-white">
+                      <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
                         {item.finishTimeFormatted ?? '—'}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono-time text-slate-300">
+                      <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-600">
                         {item.pacePerKm ? `${item.pacePerKm} /km` : '—'}
                       </td>
                     </tr>
@@ -440,7 +503,7 @@ export function RunnerProfilePage() {
           onSaved={(updated) => {
             setProfile(updated);
             setShowAddPr(false);
-            setNotice('Personal record added (labeled Self-Reported).');
+            setNotice('Personal record saved.');
           }}
         />
       )}
@@ -464,43 +527,45 @@ function PbCard({ pb, onDelete }: { pb: RunnerPb; onDelete?: () => void }) {
   const badge =
     pb.verificationSource === 'official_race'
       ? {
-          text: 'Official Race',
-          cls: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
+          text: 'Official',
+          cls: 'bg-emerald-50 text-[#15803D] ring-emerald-200',
         }
       : pb.verificationSource === 'strava'
         ? {
-            text: 'Strava Verified',
-            cls: 'bg-orange-500/15 text-orange-300 ring-orange-500/30',
+            text: 'Strava',
+            cls: 'bg-orange-50 text-[#FC4C02] ring-orange-200',
           }
         : {
-            text: 'Self-Reported',
-            cls: 'bg-slate-700/70 text-slate-300 ring-slate-600',
+            text: 'Self-reported',
+            cls: 'bg-neutral-100 text-neutral-600 ring-neutral-200',
           };
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#111927] p-4 transition hover:border-emerald-500/40">
+    <div className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-extrabold uppercase tracking-wider text-white">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-neutral-900">
             {pb.distanceLabel}
           </span>
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${badge.cls}`}>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${badge.cls}`}
+          >
             {pb.verificationSource !== 'self_reported' && <ShieldCheck className="h-3 w-3" />}
             {badge.text}
           </span>
         </div>
 
-        <div className="mt-2 font-mono-time text-2xl font-extrabold text-white">
+        <div className="mt-2 font-mono-time text-2xl font-extrabold text-neutral-900">
           {pb.pbFormatted}
         </div>
-        <div className="mt-0.5 font-mono-time text-xs font-semibold text-emerald-300">
+        <div className="mt-0.5 font-mono-time text-xs font-semibold text-neutral-500">
           {pb.pbPacePerKm} /km
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2.5 text-xs text-neutral-500">
         <span className="truncate" title={pb.raceName ?? ''}>
-          {pb.raceName ?? new Date(pb.achievedOn).toLocaleDateString('bg-BG')}
+          {pb.raceName ?? new Date(pb.achievedOn).toLocaleDateString('en-GB')}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
           {pb.proofUrl && (
@@ -509,16 +574,17 @@ function PbCard({ pb, onDelete }: { pb: RunnerPb; onDelete?: () => void }) {
               target="_blank"
               rel="noreferrer"
               title="Open verification link"
-              className="text-orange-300 hover:text-orange-200"
+              className="text-[#FC4C02] hover:opacity-80"
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           )}
           {onDelete && (
             <button
+              type="button"
               onClick={onDelete}
               title="Delete PR"
-              className="text-slate-500 hover:text-rose-400"
+              className="text-neutral-400 hover:text-red-600"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -575,31 +641,37 @@ function AddPrModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111927] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-white">Add Personal Record (PR)</h2>
-          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800">
+          <h2 className="text-lg font-extrabold text-neutral-900">Add Personal Record</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mt-1 text-xs text-slate-400">
-          Manually added PRs are clearly marked <strong>Self-Reported</strong>. For a verified badge,
-          run an official synced race or link Strava.
+        <p className="mt-1 text-xs text-neutral-500">
+          Manually logged entries are marked <strong>Self-reported</strong>. Official race finishes
+          and Strava GPS runs receive verified badges automatically.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           {error && (
-            <p className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-200">{error}</p>
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </p>
           )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-300">Distance</label>
+              <label className="text-xs font-semibold text-neutral-700">Distance</label>
               <select
                 value={preset}
                 onChange={(e) => handlePresetChange(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               >
                 {PRESET_DISTANCES.map((d) => (
                   <option key={d.label} value={d.label}>
@@ -609,47 +681,47 @@ function AddPrModal({
               </select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-300">Time (MM:SS or HH:MM:SS)</label>
+              <label className="text-xs font-semibold text-neutral-700">Time (MM:SS or HH:MM:SS)</label>
               <input
                 required
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
                 placeholder="19:30 or 01:28:10"
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 font-mono-time text-sm text-white outline-none focus:border-emerald-500"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 font-mono-time text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-300">Date Achieved</label>
+              <label className="text-xs font-semibold text-neutral-700">Date achieved</label>
               <input
                 type="date"
                 required
                 value={achievedDate}
                 onChange={(e) => setAchievedDate(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-300">Event / Course</label>
+              <label className="text-xs font-semibold text-neutral-700">Event / Course</label>
               <input
                 value={eventName}
                 onChange={(e) => setEventName(e.target.value)}
-                placeholder="e.g. Южен парк / Track"
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                placeholder="e.g. Южен парк"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-slate-300">Proof Link (optional)</label>
+            <label className="text-xs font-semibold text-neutral-700">Proof link (optional)</label>
             <input
               type="url"
               value={proofUrl}
               onChange={(e) => setProofUrl(e.target.value)}
               placeholder="https://www.strava.com/activities/..."
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
 
@@ -657,14 +729,14 @@ function AddPrModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-800"
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+              className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
             >
               {busy ? 'Saving...' : 'Save PR'}
             </button>
@@ -711,55 +783,61 @@ function EditProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111927] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-white">Edit Athlete Profile</h2>
-          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800">
+          <h2 className="text-lg font-extrabold text-neutral-900">Edit Athlete Profile</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           {error && (
-            <p className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-200">{error}</p>
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </p>
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-300">City</label>
+              <label className="text-xs font-semibold text-neutral-700">City</label>
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-300">Birth Year</label>
+              <label className="text-xs font-semibold text-neutral-700">Birth year</label>
               <input
                 type="number"
                 min={1920}
                 max={2025}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-300">Running Club</label>
+            <label className="text-xs font-semibold text-neutral-700">Running club</label>
             <input
               value={club}
               onChange={(e) => setClub(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-300">Bio / Goal</label>
+            <label className="text-xs font-semibold text-neutral-700">Bio / Goal</label>
             <textarea
               rows={3}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#080d16] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
 
@@ -767,16 +845,16 @@ function EditProfileModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-800"
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+              className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
             >
-              {busy ? 'Saving...' : 'Save Changes'}
+              {busy ? 'Saving...' : 'Save changes'}
             </button>
           </div>
         </form>

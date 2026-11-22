@@ -114,10 +114,26 @@ export interface RunnerHistory {
 
 export interface RunnerProfile extends RunnerSummary {
   bio: string | null;
+  claimed: boolean;
+  ownedByCurrentUser: boolean;
   stravaConnected: boolean;
   stravaAthleteId: number | null;
   personalBests: RunnerPb[];
   raceHistory: RunnerHistory[];
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+  claimedRunnerSlug: string | null;
+  claimedRunnerName: string | null;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
 }
 
 export interface StravaStatus {

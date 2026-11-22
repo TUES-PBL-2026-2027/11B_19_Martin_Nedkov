@@ -25,7 +25,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
 
     private static final String RUNNER_COLUMNS = """
             id, slug, full_name, normalized_name, gender, birth_year,
-            city, club, bio, is_hidden, claimed_at, strava_athlete_id, strava_connected_at
+            city, club, bio, is_hidden, user_id, claimed_at, strava_athlete_id, strava_connected_at
             """;
 
     private final JdbcClient jdbcClient;
@@ -69,6 +69,14 @@ public class PostgresRunnerRepository implements RunnerRepository {
     }
 
     @Override
+    public Optional<Runner> findByUserId(UUID userId) {
+        return jdbcClient.sql("SELECT " + RUNNER_COLUMNS + " FROM runners WHERE user_id = :userId")
+                .param("userId", userId)
+                .query(this::mapRunner)
+                .optional();
+    }
+
+    @Override
     public Optional<Runner> findByNormalizedNameAndBirthYear(String normalizedName, Integer birthYear) {
         if (birthYear != null) {
             Optional<Runner> exact = jdbcClient.sql(
@@ -99,11 +107,18 @@ public class PostgresRunnerRepository implements RunnerRepository {
             Integer birthYear,
             String city,
             String club,
-            String bio
+            String bio,
+            UUID userId
     ) {
         UUID id = jdbcClient.sql("""
-                        INSERT INTO runners (slug, full_name, normalized_name, gender, birth_year, city, club, bio)
-                        VALUES (:slug, :fullName, :normalizedName, :gender, :birthYear, :city, :club, :bio)
+                        INSERT INTO runners (
+                            slug, full_name, normalized_name, gender, birth_year,
+                            city, club, bio, user_id, claimed_at
+                        )
+                        VALUES (
+                            :slug, :fullName, :normalizedName, :gender, :birthYear,
+                            :city, :club, :bio, :userId, :claimedAt
+                        )
                         RETURNING id
                         """)
                 .param("slug", slug)
@@ -114,10 +129,31 @@ public class PostgresRunnerRepository implements RunnerRepository {
                 .param("city", city, Types.VARCHAR)
                 .param("club", club, Types.VARCHAR)
                 .param("bio", bio, Types.VARCHAR)
+                .param("userId", userId, Types.OTHER)
+                .param("claimedAt", userId != null ? OffsetDateTime.now() : null, Types.TIMESTAMP_WITH_TIMEZONE)
                 .query(UUID.class)
                 .single();
 
-        return new Runner(id, slug, fullName, normalizedName, gender, birthYear, city, club, bio, false, null, null, null);
+        return new Runner(
+                id, slug, fullName, normalizedName, gender, birthYear, city, club, bio,
+                false, userId, userId != null ? OffsetDateTime.now() : null, null, null
+        );
+    }
+
+    @Override
+    public boolean claimRunner(UUID runnerId, UUID userId) {
+        int updated = jdbcClient.sql("""
+                        UPDATE runners
+                        SET user_id = :userId,
+                            claimed_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = :runnerId
+                          AND user_id IS NULL
+                        """)
+                .param("userId", userId)
+                .param("runnerId", runnerId)
+                .update();
+        return updated > 0;
     }
 
     @Override
@@ -383,6 +419,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
                 rs.getString("club"),
                 rs.getString("bio"),
                 rs.getBoolean("is_hidden"),
+                rs.getObject("user_id", UUID.class),
                 rs.getObject("claimed_at", OffsetDateTime.class),
                 toNullableLong(rs, "strava_athlete_id"),
                 rs.getObject("strava_connected_at", OffsetDateTime.class)

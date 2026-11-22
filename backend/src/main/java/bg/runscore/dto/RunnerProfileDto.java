@@ -13,6 +13,8 @@ public record RunnerProfileDto(
         String club,
         String bio,
         boolean hidden,
+        boolean claimed,
+        boolean ownedByCurrentUser,
         boolean stravaConnected,
         Long stravaAthleteId,
         List<RunnerPbDto> personalBests,

@@ -1,5 +1,6 @@
 package bg.runscore.service;
 
+import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
 import bg.runscore.dto.StravaStatusDto;
@@ -83,14 +84,17 @@ public class StravaService {
         );
     }
 
-    public String buildAuthorizeUrl(String runnerSlug) {
+    public String buildAuthorizeUrl(String runnerSlug, AuthenticatedUser actor) {
         if (!isConfigured()) {
             throw new IllegalStateException(
                     "Strava OAuth is not configured yet. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET environment variables."
             );
         }
-        runnerRepository.findBySlug(runnerSlug)
+        Runner runner = runnerRepository.findBySlug(runnerSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
+        if (!runner.isOwnedBy(actor.userId())) {
+            throw new ForbiddenException("Only the profile owner can connect Strava to this profile");
+        }
 
         return "https://www.strava.com/oauth/authorize"
                 + "?client_id=" + encode(clientId)
@@ -127,11 +131,11 @@ public class StravaService {
                 OffsetDateTime.ofInstant(Instant.ofEpochSecond(expiresAtEpoch), ZoneOffset.UTC)
         );
 
-        syncVerifiedPrs(runnerSlug);
+        syncVerifiedPrsForRunner(runner);
         return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=connected";
     }
 
-    public StravaSyncResponse syncVerifiedPrs(String runnerSlug) {
+    public StravaSyncResponse syncVerifiedPrs(String runnerSlug, AuthenticatedUser actor) {
         if (!isConfigured()) {
             throw new IllegalStateException(
                     "Strava OAuth is not configured. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET."
@@ -139,6 +143,15 @@ public class StravaService {
         }
         Runner runner = runnerRepository.findBySlug(runnerSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
+        if (!runner.isOwnedBy(actor.userId())) {
+            throw new ForbiddenException("Only the profile owner can sync Strava activities");
+        }
+
+        return syncVerifiedPrsForRunner(runner);
+    }
+
+    private StravaSyncResponse syncVerifiedPrsForRunner(Runner runner) {
+        String runnerSlug = runner.getSlug();
 
         RunnerRepository.StravaTokenRecord tokens = runnerRepository.findStravaTokens(runner.getId())
                 .orElseThrow(() -> new IllegalStateException("Runner has not connected a Strava account yet."));

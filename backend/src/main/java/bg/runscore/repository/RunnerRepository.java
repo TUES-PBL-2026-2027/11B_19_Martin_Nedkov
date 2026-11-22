@@ -19,6 +19,8 @@ public interface RunnerRepository {
 
     Optional<Runner> findBySlug(String slug);
 
+    Optional<Runner> findByUserId(UUID userId);
+
     Optional<Runner> findByNormalizedNameAndBirthYear(String normalizedName, Integer birthYear);
 
     Runner createRunner(
@@ -29,8 +31,22 @@ public interface RunnerRepository {
             Integer birthYear,
             String city,
             String club,
-            String bio
+            String bio,
+            UUID userId
     );
+
+    default Runner createRunner(
+            String slug,
+            String fullName,
+            String normalizedName,
+            Gender gender,
+            Integer birthYear,
+            String city,
+            String club,
+            String bio
+    ) {
+        return createRunner(slug, fullName, normalizedName, gender, birthYear, city, club, bio, null);
+    }
 
     default Runner createRunner(
             String slug,
@@ -40,8 +56,10 @@ public interface RunnerRepository {
             Integer birthYear,
             String club
     ) {
-        return createRunner(slug, fullName, normalizedName, gender, birthYear, null, club, null);
+        return createRunner(slug, fullName, normalizedName, gender, birthYear, null, club, null, null);
     }
+
+    boolean claimRunner(UUID runnerId, UUID userId);
 
     void updateProfile(UUID runnerId, Integer birthYear, String city, String club, String bio);
 

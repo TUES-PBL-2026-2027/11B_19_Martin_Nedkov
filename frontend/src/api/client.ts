@@ -1,4 +1,6 @@
 import type {
+  AuthResponse,
+  AuthUser,
   CreateRacePayload,
   DiscoveryResponse,
   ImportCsvResponse,
@@ -16,14 +18,45 @@ import type {
 } from '../types/api';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
+const TOKEN_STORAGE_KEY = 'runscore_auth_token';
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string): void {
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearStoredToken(): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (token && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
     ...init,
+    headers,
   });
 
   if (!res.ok) {
@@ -40,6 +73,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register(payload: { email: string; password: string; displayName: string }): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  login(payload: { email: string; password: string }): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  me(): Promise<AuthUser> {
+    return request<AuthUser>('/api/auth/me');
+  },
+
   listRaces(params?: { status?: string; surface?: string; q?: string }): Promise<RaceSummary[]> {
     const search = new URLSearchParams();
     if (params?.status) search.set('status', params.status);
@@ -100,6 +151,12 @@ export const api = {
 
   getRunnerProfile(slug: string): Promise<RunnerProfile> {
     return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}`);
+  },
+
+  claimRunner(slug: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/claim`, {
+      method: 'POST',
+    });
   },
 
   updateRunnerProfile(

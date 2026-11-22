@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Runner domain entity encapsulating identity normalization, Strava link state,
+ * Runner domain entity encapsulating identity normalization, ownership, Strava link state,
  * and GDPR privacy masking. Raw OAuth tokens are intentionally excluded.
  */
 public class Runner {
@@ -22,6 +22,7 @@ public class Runner {
     private final String club;
     private final String bio;
     private final boolean hidden;
+    private final UUID userId;
     private final OffsetDateTime claimedAt;
     private final Long stravaAthleteId;
     private final OffsetDateTime stravaConnectedAt;
@@ -37,6 +38,7 @@ public class Runner {
             String club,
             String bio,
             boolean hidden,
+            UUID userId,
             OffsetDateTime claimedAt,
             Long stravaAthleteId,
             OffsetDateTime stravaConnectedAt
@@ -56,6 +58,7 @@ public class Runner {
         this.club = club;
         this.bio = bio;
         this.hidden = hidden;
+        this.userId = userId;
         this.claimedAt = claimedAt;
         this.stravaAthleteId = stravaAthleteId;
         this.stravaConnectedAt = stravaConnectedAt;
@@ -75,6 +78,14 @@ public class Runner {
 
     public boolean isStravaConnected() {
         return stravaAthleteId != null;
+    }
+
+    public boolean isClaimed() {
+        return userId != null;
+    }
+
+    public boolean isOwnedBy(UUID actorUserId) {
+        return actorUserId != null && actorUserId.equals(userId);
     }
 
     public UUID getId() {
@@ -115,6 +126,10 @@ public class Runner {
 
     public boolean isHidden() {
         return hidden;
+    }
+
+    public UUID getUserId() {
+        return userId;
     }
 
     public OffsetDateTime getClaimedAt() {

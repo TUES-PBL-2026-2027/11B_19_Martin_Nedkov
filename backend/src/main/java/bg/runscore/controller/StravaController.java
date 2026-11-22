@@ -1,5 +1,7 @@
 package bg.runscore.controller;
 
+import bg.runscore.domain.auth.AuthenticatedUser;
+import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.dto.StravaStatusDto;
 import bg.runscore.dto.StravaSyncResponse;
 import bg.runscore.service.StravaService;
@@ -9,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,9 +24,11 @@ import java.util.Map;
 public class StravaController {
 
     private final StravaService stravaService;
+    private final JwtTokenService jwtTokenService;
 
-    public StravaController(StravaService stravaService) {
+    public StravaController(StravaService stravaService, JwtTokenService jwtTokenService) {
         this.stravaService = stravaService;
+        this.jwtTokenService = jwtTokenService;
     }
 
     @GetMapping("/status")
@@ -32,8 +37,12 @@ public class StravaController {
     }
 
     @GetMapping("/connect/{runnerSlug}")
-    public Map<String, String> getConnectUrl(@PathVariable String runnerSlug) {
-        return Map.of("authorizeUrl", stravaService.buildAuthorizeUrl(runnerSlug));
+    public Map<String, String> getConnectUrl(
+            @PathVariable String runnerSlug,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return Map.of("authorizeUrl", stravaService.buildAuthorizeUrl(runnerSlug, actor));
     }
 
     @GetMapping("/callback")
@@ -48,7 +57,11 @@ public class StravaController {
     }
 
     @PostMapping("/sync/{runnerSlug}")
-    public StravaSyncResponse syncStrava(@PathVariable String runnerSlug) {
-        return stravaService.syncVerifiedPrs(runnerSlug);
+    public StravaSyncResponse syncStrava(
+            @PathVariable String runnerSlug,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return stravaService.syncVerifiedPrs(runnerSlug, actor);
     }
 }
