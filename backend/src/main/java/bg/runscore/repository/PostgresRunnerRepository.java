@@ -205,7 +205,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
     }
 
     private Integer toNullableInt(ResultSet rs, String col) throws SQLException {
-        Number n = rs.getObject(col, Number.class);
-        return n != null ? n.intValue() : null;
+        Object value = rs.getObject(col);
+        return value != null ? ((Number) value).intValue() : null;
     }
 }

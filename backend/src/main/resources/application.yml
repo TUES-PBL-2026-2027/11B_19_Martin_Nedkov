@@ -1,11 +1,11 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8085}
 
 spring:
   application:
     name: runscore-bg-backend
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/runscore_bg}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/runscore_bg}
     username: ${POSTGRES_USER:runscore}
     password: ${POSTGRES_PASSWORD:runscore_dev_pass}
     driver-class-name: org.postgresql.Driver

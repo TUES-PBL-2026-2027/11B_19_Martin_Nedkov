@@ -142,7 +142,7 @@ export function RacesPage() {
       {/* Content */}
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-          {error} — make sure the Java backend (`localhost:8080`) and PostgreSQL are running.
+          {error} — make sure the Java backend (`localhost:8085`) and PostgreSQL are running.
         </div>
       )}
 

@@ -227,12 +227,12 @@ public class PostgresResultRepository implements ResultRepository {
     }
 
     private Integer toNullableInt(ResultSet rs, String col) throws SQLException {
-        Number n = rs.getObject(col, Number.class);
-        return n != null ? n.intValue() : null;
+        Object value = rs.getObject(col);
+        return value != null ? ((Number) value).intValue() : null;
     }
 
     private Long toNullableLong(ResultSet rs, String col) throws SQLException {
-        Number n = rs.getObject(col, Number.class);
-        return n != null ? n.longValue() : null;
+        Object value = rs.getObject(col);
+        return value != null ? ((Number) value).longValue() : null;
     }
 }

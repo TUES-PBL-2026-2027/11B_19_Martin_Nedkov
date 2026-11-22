@@ -6,14 +6,14 @@
 React + TypeScript (Vite, :5173)
         │  REST JSON (/api/*)
         ▼
-Java 21 + Spring Boot 3 Backend (:8080)
+Java 21 + Spring Boot 3 Backend (:8085)
   ├── Controller Layer   (RaceController, RunnerController, TimingController)
   ├── Service Layer      (RaceService, RunnerService, TimingService)
   ├── Domain Layer       (Race hierarchy, RaceTime VO, RankingStrategy, TimingImporter)
   └── Repository Layer   (RaceRepository, RunnerRepository, ResultRepository -> JDBC SQL)
         │  JDBC (raw SQL + PostgreSQL Views)
         ▼
-PostgreSQL 16 (Docker or Local, :5432)
+PostgreSQL 16 (Docker :5433 or Local, configurable via SPRING_DATASOURCE_URL)
 ```
 
 ---

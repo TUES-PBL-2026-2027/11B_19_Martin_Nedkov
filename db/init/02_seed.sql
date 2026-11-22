@@ -169,7 +169,7 @@ VALUES
         '2026-11-19 07:12:00+02', 4320000
     ),
     (
-        (SELECT res.id FROM results res JOIN runners run ON run.id = res.runner_id JOIN race_distances rd ON rd.id = res.race_distance_id JOIN races r ON r.id = rd.race_id WHERE r.slug = 'vitosha-100-live-demo' AND cp.order_index = 2),
+        (SELECT res.id FROM results res JOIN runners run ON run.id = res.runner_id JOIN race_distances rd ON rd.id = res.race_distance_id JOIN races r ON r.id = rd.race_id WHERE r.slug = 'vitosha-100-live-demo' AND run.slug = 'georgi-stoyanov-1991'),
         (SELECT cp.id FROM checkpoints cp JOIN race_distances rd ON rd.id = cp.race_distance_id JOIN races r ON r.id = rd.race_id WHERE r.slug = 'vitosha-100-live-demo' AND cp.order_index = 2),
         '2026-11-19 08:49:00+02', 10140000
     );

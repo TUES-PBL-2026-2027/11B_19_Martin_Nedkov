@@ -48,7 +48,7 @@ docker compose up -d
 **Option B — Local PostgreSQL (no Docker):**
 Create a database `runscore_bg` (user `runscore`, password `runscore_dev_pass`, or set `SPRING_DATASOURCE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`), then run `db/init/01_schema.sql` followed by `db/init/02_seed.sql`.
 
-### 2. Run the Java 21 Backend (`http://localhost:8080`)
+### 2. Run the Java 21 Backend (`http://localhost:8085`)
 ```powershell
 cd backend
 .\mvnw.cmd test          # Run JUnit 5 unit tests
@@ -61,7 +61,7 @@ cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` — Vite automatically proxies `/api/*` requests to the Java backend on port `8080`.
+Open `http://localhost:5173` — Vite automatically proxies `/api/*` requests to the Java backend on port `8085`.
 
 ## Key MVP Features
 
