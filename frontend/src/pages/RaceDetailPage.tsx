@@ -10,13 +10,16 @@ import {
   Mountain,
   Radio,
   Search,
+  Share2,
   Trophy,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { StatusBadge, SurfaceBadge } from '../components/StatusBadge';
+import { StoryShareModal } from '../components/StoryShareModal';
 import type { LeaderboardEntry, LiveStanding, RaceDetail } from '../types/api';
+import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PAGE_SIZE = 50;
 
@@ -44,6 +47,7 @@ export function RaceDetailPage() {
   const [liveStandings, setLiveStandings] = useState<LiveStanding[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -486,12 +490,13 @@ export function RaceDetailPage() {
                     <th className="px-4 py-3 text-right">Time</th>
                     <th className="px-4 py-3 text-right">Gap</th>
                     <th className="px-4 py-3 text-right">Pace</th>
+                    <th className="w-10 px-3 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {pagedLeaderboard.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-sm text-neutral-500">
+                      <td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-500">
                         No official results recorded for this distance yet.
                       </td>
                     </tr>
@@ -546,6 +551,35 @@ export function RaceDetailPage() {
                         <td className="px-4 py-3 text-right font-mono-time text-xs font-semibold text-neutral-600">
                           {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
                         </td>
+                        <td className="px-3 py-3 text-right">
+                          {row.finishTimeFormatted && (
+                            <button
+                              type="button"
+                              title="Share story card"
+                              onClick={() =>
+                                setSharePayload({
+                                  kind: 'race_finish',
+                                  raceName: race.name,
+                                  city: race.city,
+                                  dateIso: race.startDate,
+                                  distanceLabel: row.distanceLabel,
+                                  runnerName: row.runnerName,
+                                  club: row.club,
+                                  finishTimeFormatted: row.finishTimeFormatted!,
+                                  pacePerKm: row.pacePerKm,
+                                  overallRank: row.overallRank,
+                                  genderRank: row.genderRank,
+                                  gender: row.gender,
+                                  category: row.category,
+                                  shareUrl: `${window.location.origin}/races/${race.slug}`,
+                                })
+                              }
+                              className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-[#FC4C02]"
+                            >
+                              <Share2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -587,6 +621,8 @@ export function RaceDetailPage() {
           </div>
         </div>
       )}
+
+      <StoryShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />
     </div>
   );
 }

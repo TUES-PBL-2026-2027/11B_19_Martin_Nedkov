@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Share2,
   Shield,
   ShieldCheck,
   Trash2,
@@ -20,8 +21,10 @@ import {
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { StoryShareModal } from '../components/StoryShareModal';
 import { useAuth } from '../context/AuthContext';
 import type { RunnerPb, RunnerProfile, StravaStatus } from '../types/api';
+import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PRESET_DISTANCES = [
   { label: '5 km', km: 5 },
@@ -50,6 +53,7 @@ export function RunnerProfilePage() {
   const [showAddPr, setShowAddPr] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showStravaGuide, setShowStravaGuide] = useState(false);
+  const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -278,26 +282,56 @@ export function RunnerProfilePage() {
             </div>
           </div>
 
-          {isOwner && (
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
+            {!profile.hidden && (
               <button
                 type="button"
-                onClick={() => setShowEditProfile(true)}
+                onClick={() =>
+                  setSharePayload({
+                    kind: 'athlete_summary',
+                    runnerName: profile.displayName,
+                    club: profile.club,
+                    city: profile.city,
+                    verified: profile.claimed,
+                    stravaConnected: profile.stravaConnected,
+                    totalRaces: finishedRaces.length,
+                    totalKm: totalKmRaced,
+                    bestRank,
+                    personalBests: profile.personalBests.slice(0, 4).map((pb) => ({
+                      distanceLabel: pb.distanceLabel,
+                      timeFormatted: pb.pbFormatted,
+                      pacePerKm: pb.pbPacePerKm,
+                      verificationSource: pb.verificationSource,
+                    })),
+                    shareUrl: `${window.location.origin}/runners/${profile.slug}`,
+                  })
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
               >
-                <Pencil className="h-3.5 w-3.5" /> Edit profile
+                <Share2 className="h-3.5 w-3.5 text-[#FC4C02]" /> Share card
               </button>
-              <button
-                type="button"
-                onClick={() => void handleTogglePrivacy()}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
-              >
-                {profile.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                {profile.hidden ? 'Restore public profile' : 'Hide profile (GDPR)'}
-              </button>
-            </div>
-          )}
+            )}
+            {isOwner && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowEditProfile(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePrivacy()}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
+                >
+                  {profile.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  {profile.hidden ? 'Restore public profile' : 'Hide profile (GDPR)'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Summary Metrics */}
@@ -444,12 +478,13 @@ export function RunnerProfilePage() {
                   <th className="px-4 py-3">Rank</th>
                   <th className="px-4 py-3 text-right">Time</th>
                   <th className="px-4 py-3 text-right">Pace</th>
+                  <th className="w-10 px-3 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
                 {profile.raceHistory.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-neutral-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-neutral-500">
                       No official races linked yet.
                     </td>
                   </tr>
@@ -487,6 +522,35 @@ export function RunnerProfilePage() {
                       <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-600">
                         {item.pacePerKm ? `${item.pacePerKm} /km` : '—'}
                       </td>
+                      <td className="px-3 py-3 text-right">
+                        {item.finishTimeFormatted && (
+                          <button
+                            type="button"
+                            title="Share story card for this race"
+                            onClick={() =>
+                              setSharePayload({
+                                kind: 'race_finish',
+                                raceName: item.raceName,
+                                city: profile.city,
+                                dateIso: item.startDate,
+                                distanceLabel: item.distanceLabel,
+                                runnerName: profile.displayName,
+                                club: profile.club,
+                                finishTimeFormatted: item.finishTimeFormatted!,
+                                pacePerKm: item.pacePerKm,
+                                overallRank: item.overallRank,
+                                genderRank: item.genderRank,
+                                gender: profile.gender,
+                                category: item.category,
+                                shareUrl: `${window.location.origin}/races/${item.raceSlug}`,
+                              })
+                            }
+                            className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-[#FC4C02]"
+                          >
+                            <Share2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))
                 )}
@@ -519,6 +583,8 @@ export function RunnerProfilePage() {
           }}
         />
       )}
+
+      <StoryShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />
     </div>
   );
 }
