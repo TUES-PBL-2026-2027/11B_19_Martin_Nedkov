@@ -85,13 +85,16 @@ export interface RunnerSummary {
 }
 
 export interface RunnerPb {
+  id: string | null;
   distanceKm: number;
   distanceLabel: string;
   pbTimeMs: number;
   pbFormatted: string;
   pbPacePerKm: string;
-  raceName: string;
+  raceName: string | null;
   achievedOn: string;
+  verificationSource: 'official_race' | 'strava' | 'self_reported';
+  proofUrl: string | null;
 }
 
 export interface RunnerHistory {
@@ -110,8 +113,23 @@ export interface RunnerHistory {
 }
 
 export interface RunnerProfile extends RunnerSummary {
+  bio: string | null;
+  stravaConnected: boolean;
+  stravaAthleteId: number | null;
   personalBests: RunnerPb[];
   raceHistory: RunnerHistory[];
+}
+
+export interface StravaStatus {
+  configured: boolean;
+  authorizeUrlTemplate: string | null;
+}
+
+export interface StravaSyncResponse {
+  runnerSlug: string;
+  activitiesScanned: number;
+  verifiedPrsSaved: number;
+  message: string;
 }
 
 export interface CreateRacePayload {

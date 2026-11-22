@@ -1,0 +1,54 @@
+package bg.runscore.controller;
+
+import bg.runscore.dto.StravaStatusDto;
+import bg.runscore.dto.StravaSyncResponse;
+import bg.runscore.service.StravaService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.net.URI;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/strava")
+public class StravaController {
+
+    private final StravaService stravaService;
+
+    public StravaController(StravaService stravaService) {
+        this.stravaService = stravaService;
+    }
+
+    @GetMapping("/status")
+    public StravaStatusDto getStatus() {
+        return stravaService.getStatus();
+    }
+
+    @GetMapping("/connect/{runnerSlug}")
+    public Map<String, String> getConnectUrl(@PathVariable String runnerSlug) {
+        return Map.of("authorizeUrl", stravaService.buildAuthorizeUrl(runnerSlug));
+    }
+
+    @GetMapping("/callback")
+    public ResponseEntity<Void> handleCallback(
+            @RequestParam String code,
+            @RequestParam String state
+    ) {
+        String redirectTarget = stravaService.handleOAuthCallback(code, state);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.LOCATION, URI.create(redirectTarget).toString())
+                .build();
+    }
+
+    @PostMapping("/sync/{runnerSlug}")
+    public StravaSyncResponse syncStrava(@PathVariable String runnerSlug) {
+        return stravaService.syncVerifiedPrs(runnerSlug);
+    }
+}

@@ -11,7 +11,10 @@ public record RunnerProfileDto(
         Integer birthYear,
         String city,
         String club,
+        String bio,
         boolean hidden,
+        boolean stravaConnected,
+        Long stravaAthleteId,
         List<RunnerPbDto> personalBests,
         List<RunnerHistoryDto> raceHistory
 ) {

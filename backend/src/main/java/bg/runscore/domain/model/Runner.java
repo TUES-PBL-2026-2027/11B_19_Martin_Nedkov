@@ -7,7 +7,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Runner domain entity encapsulating identity normalization and GDPR privacy masking.
+ * Runner domain entity encapsulating identity normalization, Strava link state,
+ * and GDPR privacy masking. Raw OAuth tokens are intentionally excluded.
  */
 public class Runner {
 
@@ -19,8 +20,11 @@ public class Runner {
     private final Integer birthYear;
     private final String city;
     private final String club;
+    private final String bio;
     private final boolean hidden;
     private final OffsetDateTime claimedAt;
+    private final Long stravaAthleteId;
+    private final OffsetDateTime stravaConnectedAt;
 
     public Runner(
             UUID id,
@@ -31,8 +35,11 @@ public class Runner {
             Integer birthYear,
             String city,
             String club,
+            String bio,
             boolean hidden,
-            OffsetDateTime claimedAt
+            OffsetDateTime claimedAt,
+            Long stravaAthleteId,
+            OffsetDateTime stravaConnectedAt
     ) {
         if (fullName == null || fullName.isBlank()) {
             throw new IllegalArgumentException("Runner full name must not be blank");
@@ -47,19 +54,27 @@ public class Runner {
         this.birthYear = birthYear;
         this.city = city;
         this.club = club;
+        this.bio = bio;
         this.hidden = hidden;
         this.claimedAt = claimedAt;
+        this.stravaAthleteId = stravaAthleteId;
+        this.stravaConnectedAt = stravaConnectedAt;
     }
 
-    /**
-     * Respects GDPR opt-out privacy when presenting runner identity publicly.
-     */
     public String getDisplayName() {
         return hidden ? "Hidden Runner" : fullName;
     }
 
     public String getDisplayClub() {
         return hidden ? null : club;
+    }
+
+    public String getDisplayBio() {
+        return hidden ? null : bio;
+    }
+
+    public boolean isStravaConnected() {
+        return stravaAthleteId != null;
     }
 
     public UUID getId() {
@@ -94,11 +109,23 @@ public class Runner {
         return club;
     }
 
+    public String getBio() {
+        return bio;
+    }
+
     public boolean isHidden() {
         return hidden;
     }
 
     public OffsetDateTime getClaimedAt() {
         return claimedAt;
+    }
+
+    public Long getStravaAthleteId() {
+        return stravaAthleteId;
+    }
+
+    public OffsetDateTime getStravaConnectedAt() {
+        return stravaConnectedAt;
     }
 }

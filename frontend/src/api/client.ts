@@ -7,6 +7,8 @@ import type {
   RaceSummary,
   RunnerProfile,
   RunnerSummary,
+  StravaStatus,
+  StravaSyncResponse,
   SyncProvider,
   SyncRun,
   SyncSource,
@@ -81,14 +83,76 @@ export const api = {
     return request<RunnerSummary[]>(`/api/runners${qs}`);
   },
 
+  createRunner(payload: {
+    fullName: string;
+    gender: string;
+    birthYear?: number;
+    city?: string;
+    club?: string;
+    bio?: string;
+  }): Promise<RunnerProfile> {
+    return request<RunnerProfile>('/api/runners', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getRunnerProfile(slug: string): Promise<RunnerProfile> {
     return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}`);
+  },
+
+  updateRunnerProfile(
+    slug: string,
+    payload: { birthYear?: number | null; city?: string; club?: string; bio?: string }
+  ): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  addPersonalRecord(
+    slug: string,
+    payload: {
+      distanceLabel: string;
+      distanceKm: number;
+      time: string;
+      achievedDate: string;
+      eventName?: string;
+      proofUrl?: string;
+    }
+  ): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/prs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePersonalRecord(slug: string, recordId: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(
+      `/api/runners/${encodeURIComponent(slug)}/prs/${encodeURIComponent(recordId)}`,
+      { method: 'DELETE' }
+    );
   },
 
   updateRunnerPrivacy(slug: string, hidden: boolean): Promise<RunnerProfile> {
     return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/privacy`, {
       method: 'PATCH',
       body: JSON.stringify({ hidden }),
+    });
+  },
+
+  getStravaStatus(): Promise<StravaStatus> {
+    return request<StravaStatus>('/api/strava/status');
+  },
+
+  getStravaConnectUrl(slug: string): Promise<{ authorizeUrl: string }> {
+    return request<{ authorizeUrl: string }>(`/api/strava/connect/${encodeURIComponent(slug)}`);
+  },
+
+  syncStrava(slug: string): Promise<StravaSyncResponse> {
+    return request<StravaSyncResponse>(`/api/strava/sync/${encodeURIComponent(slug)}`, {
+      method: 'POST',
     });
   },
 
