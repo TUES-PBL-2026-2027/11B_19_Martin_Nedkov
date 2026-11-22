@@ -1,23 +1,36 @@
 package bg.runscore.scheduler;
 
+import bg.runscore.service.RaceDiscoveryService;
 import bg.runscore.service.SyncOrchestratorService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Background scheduler polling enabled timing feed sources automatically.
+ * Background scheduler:
+ * 1. Polls enabled live/result timing sources every 10s (when due).
+ * 2. Runs automated Bulgarian race discovery every night at 03:00 (5kmrun, XLkmrun, Tracksport.Live).
  */
 @Component
 public class RaceSyncScheduler {
 
     private final SyncOrchestratorService syncOrchestratorService;
+    private final RaceDiscoveryService raceDiscoveryService;
 
-    public RaceSyncScheduler(SyncOrchestratorService syncOrchestratorService) {
+    public RaceSyncScheduler(
+            SyncOrchestratorService syncOrchestratorService,
+            RaceDiscoveryService raceDiscoveryService
+    ) {
         this.syncOrchestratorService = syncOrchestratorService;
+        this.raceDiscoveryService = raceDiscoveryService;
     }
 
     @Scheduled(fixedDelayString = "${app.sync.scheduler-delay-ms:10000}")
     public void pollEnabledSources() {
         syncOrchestratorService.runDueScheduledSyncs();
+    }
+
+    @Scheduled(cron = "0 0 3 * * *")
+    public void nightlyBulgarianRaceDiscovery() {
+        raceDiscoveryService.discoverAndSyncAll(12, true, "scheduled");
     }
 }

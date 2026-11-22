@@ -1,11 +1,13 @@
 import {
   ArrowRight,
+  CheckCircle2,
   ChevronRight,
   Flame,
   MapPin,
   Mountain,
   Plus,
   Radio,
+  RefreshCw,
   Search,
   Trophy,
   X,
@@ -48,8 +50,27 @@ export function RacesPage() {
   const [surfaceFilter, setSurfaceFilter] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  const handleDiscoverAll = async () => {
+    setDiscovering(true);
+    setError(null);
+    setDiscoveryNotice(null);
+    try {
+      const res = await api.discoverBulgarianRaces(12, true);
+      setDiscoveryNotice(
+        `Discovered ${res.racesDiscovered} Bulgarian races & synced ${res.finishersImported} official finishers (${res.sourceSummaries.join(' • ')})`
+      );
+      await loadRaces();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Auto-discovery failed');
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const loadRaces = async () => {
     setLoading(true);
@@ -107,14 +128,31 @@ export function RacesPage() {
             Live checkpoint tracking, unified race calendar, and official Bulgarian results.
           </p>
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
-        >
-          <Plus className="h-4 w-4" />
-          Add Race
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => void handleDiscoverAll()}
+            disabled={discovering}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${discovering ? 'animate-spin' : ''}`} />
+            {discovering ? 'Syncing BG Races...' : 'Auto-Sync BG Races'}
+          </button>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+          >
+            <Plus className="h-4 w-4" />
+            Add Race
+          </button>
+        </div>
       </div>
+
+      {discoveryNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-xs font-medium text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{discoveryNotice}</span>
+        </div>
+      )}
 
       {/* Live Spotlight Scoreboard (SofaScore Hero) */}
       {livePreview && !loading && (

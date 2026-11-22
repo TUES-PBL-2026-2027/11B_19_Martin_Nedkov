@@ -1,5 +1,6 @@
 import type {
   CreateRacePayload,
+  DiscoveryResponse,
   ImportCsvResponse,
   LeaderboardEntry,
   LiveStanding,
@@ -215,5 +216,12 @@ export const api = {
 
   listSyncRuns(limit = 20): Promise<SyncRun[]> {
     return request<SyncRun[]>(`/api/sync/runs?limit=${limit}`);
+  },
+
+  discoverBulgarianRaces(maxEvents = 12, syncResults = true): Promise<DiscoveryResponse> {
+    return request<DiscoveryResponse>(
+      `/api/sync/discover?maxEvents=${maxEvents}&syncResults=${syncResults}`,
+      { method: 'POST' }
+    );
   },
 };

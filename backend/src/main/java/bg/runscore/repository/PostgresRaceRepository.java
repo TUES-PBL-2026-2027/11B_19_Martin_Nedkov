@@ -1,5 +1,6 @@
 package bg.runscore.repository;
 
+import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.model.Checkpoint;
 import bg.runscore.domain.model.Race;
 import bg.runscore.domain.model.RaceDistance;
@@ -203,6 +204,70 @@ public class PostgresRaceRepository implements RaceRepository {
                 request.startDate(), surface, status, request.organizerName(),
                 request.websiteUrl(), request.registrationUrl(), null, createdDistances
         );
+    }
+
+    @Override
+    public Map<String, UUID> upsertDiscoveredRace(DiscoveredRace discovered) {
+        UUID raceId = jdbcClient.sql("""
+                        INSERT INTO races (
+                            slug, name, city, region, start_date, surface, status,
+                            organizer_name, website_url, registration_url, timing_source_url
+                        )
+                        VALUES (
+                            :slug, :name, :city, :region, :startDate, :surface, :status,
+                            :organizerName, :websiteUrl, :registrationUrl, :timingSourceUrl
+                        )
+                        ON CONFLICT (slug)
+                        DO UPDATE SET
+                            name = EXCLUDED.name,
+                            city = EXCLUDED.city,
+                            region = COALESCE(EXCLUDED.region, races.region),
+                            start_date = EXCLUDED.start_date,
+                            surface = EXCLUDED.surface,
+                            status = EXCLUDED.status,
+                            organizer_name = COALESCE(EXCLUDED.organizer_name, races.organizer_name),
+                            website_url = COALESCE(EXCLUDED.website_url, races.website_url),
+                            registration_url = COALESCE(EXCLUDED.registration_url, races.registration_url),
+                            timing_source_url = COALESCE(EXCLUDED.timing_source_url, races.timing_source_url),
+                            updated_at = NOW()
+                        RETURNING id
+                        """)
+                .param("slug", discovered.slug())
+                .param("name", discovered.name())
+                .param("city", discovered.city())
+                .param("region", discovered.region(), Types.VARCHAR)
+                .param("startDate", discovered.startDate())
+                .param("surface", discovered.surface().getDbValue())
+                .param("status", discovered.status().getDbValue())
+                .param("organizerName", discovered.organizerName(), Types.VARCHAR)
+                .param("websiteUrl", discovered.websiteUrl(), Types.VARCHAR)
+                .param("registrationUrl", discovered.registrationUrl(), Types.VARCHAR)
+                .param("timingSourceUrl", discovered.timingSourceUrl(), Types.VARCHAR)
+                .query(UUID.class)
+                .single();
+
+        Map<String, UUID> distanceIds = new LinkedHashMap<>();
+        for (DiscoveredRace.DiscoveredDistance dist : discovered.distances()) {
+            UUID distanceId = jdbcClient.sql("""
+                            INSERT INTO race_distances (race_id, label, distance_km, elevation_gain_m, start_time)
+                            VALUES (:raceId, :label, :distanceKm, :elevationGainM, :startTime)
+                            ON CONFLICT (race_id, label)
+                            DO UPDATE SET
+                                distance_km = EXCLUDED.distance_km,
+                                elevation_gain_m = EXCLUDED.elevation_gain_m,
+                                start_time = COALESCE(EXCLUDED.start_time, race_distances.start_time)
+                            RETURNING id
+                            """)
+                    .param("raceId", raceId)
+                    .param("label", dist.label())
+                    .param("distanceKm", dist.distanceKm())
+                    .param("elevationGainM", dist.elevationGainM())
+                    .param("startTime", discovered.startDate())
+                    .query(UUID.class)
+                    .single();
+            distanceIds.put(dist.label(), distanceId);
+        }
+        return distanceIds;
     }
 
     private Map<UUID, List<RaceDistance>> fetchDistancesGroupedByRace() {

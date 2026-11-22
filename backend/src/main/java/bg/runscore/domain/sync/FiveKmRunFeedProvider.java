@@ -115,6 +115,7 @@ public class FiveKmRunFeedProvider implements TimingFeedProvider {
         Matcher matcher = DATA_VALUES_PATTERN.matcher(html);
         List<ParsedResultRow> rows = new ArrayList<>();
         Set<String> seenRunners = new HashSet<>();
+        Set<String> seenBibs = new HashSet<>();
 
         while (matcher.find()) {
             String rawJson = unescapeHtmlEntities(matcher.group(1));
@@ -132,7 +133,8 @@ public class FiveKmRunFeedProvider implements TimingFeedProvider {
                 continue;
             }
 
-            String barcodeId = node.hasNonNull("id") ? node.get("id").asText() : null;
+            String rawBarcode = node.hasNonNull("id") ? node.get("id").asText("").trim() : "";
+            String barcodeId = (!rawBarcode.isEmpty() && seenBibs.add(rawBarcode)) ? rawBarcode : null;
             Gender gender = Gender.fromDbValue(node.path("sex").asText(""));
             String ageGroup = node.path("age").asText("").trim();
             String category = ageGroup.isEmpty() ? gender.getDbValue() : gender.getDbValue() + " " + ageGroup;

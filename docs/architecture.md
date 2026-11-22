@@ -26,7 +26,7 @@ PostgreSQL 16 (Docker :5433 or Local, configurable via SPRING_DATASOURCE_URL)
 | **Abstraction** | `domain/model/Race.java`, `domain/importer/TimingImporter.java`, `domain/ranking/RankingStrategy.java`, `repository/*Repository.java` | Abstract base class and clean interfaces hiding implementation details from services and controllers. |
 | **Inheritance** | `RoadRace`, `TrailRace`, `TrackRace` extending `Race` | Shared event attributes & behavior live in `Race`; surface-specific logic lives in subclasses. |
 | **Polymorphism** | `Race.create(...)` + overridden `calculateDifficultyIndex(RaceDistance)` & `getSurfaceBadge()` | `RaceService` treats all races polymorphically as `Race`; `TrailRace` applies ITRA-inspired elevation weighting (`100m ≈ 1km × 1.15`), while `RoadRace` and `TrackRace` use their own formulas. |
-| **Strategy Pattern (Open/Closed)** | `TimingImporter` (`CsvTimingImporter`), `TimingFeedProvider` (`HttpCsvFeedProvider`, `DemoLiveSimulationProvider`), & `RankingStrategy` | Adding a new Bulgarian timing provider (e.g., `TracksportProvider` or `RaceTimingBgProvider`) requires adding a new class without modifying `TimingService` or `SyncOrchestratorService`. |
+| **Strategy Pattern (Open/Closed)** | `TimingImporter` (`CsvTimingImporter`), `TimingFeedProvider` (`HttpCsvFeedProvider`, `FiveKmRunFeedProvider`, `DemoLiveSimulationProvider`), `RaceDiscoverySource` (`FiveKmRunDiscoverySource`, `TracksportCalendarDiscoverySource`), & `RankingStrategy` | Adding a new Bulgarian timing provider or race calendar source requires adding one new class without modifying `TimingService`, `SyncOrchestratorService`, or `RaceDiscoveryService`. |
 | **Dependency Inversion** | `RaceService` / `RunnerService` / `TimingService` depend on repository & importer interfaces | Controllers and services never depend directly on JDBC implementation details. |
 
 ---
@@ -120,3 +120,7 @@ erDiagram
 | `PATCH` | `/api/sync/sources/{id}/toggle` | Enable/disable scheduled `@Scheduled` polling for a source |
 | `POST` | `/api/sync/sources/{id}/run` | Trigger an immediate manual sync and log audit entry in `sync_runs` |
 | `GET` | `/api/sync/runs` | View recent automated & manual sync audit logs |
+| `POST` | `/api/sync/discover` | Auto-discover Bulgarian races (`5kmrun.bg`, `XLkmrun`, `Tracksport.Live`) & sync official results |
+| `GET` | `/api/strava/status` | Check whether Strava OAuth2 credentials are configured |
+| `GET` | `/api/strava/connect/{slug}` | Start Strava OAuth2 flow to verify GPS-recorded PRs |
+| `POST` | `/api/strava/sync/{slug}` | Sync GPS-verified running PRs from a connected Strava account |

@@ -1,5 +1,6 @@
 package bg.runscore.repository;
 
+import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.model.Checkpoint;
 import bg.runscore.domain.model.Race;
 import bg.runscore.domain.model.RaceDistance;
@@ -8,6 +9,7 @@ import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.dto.CreateRaceRequest;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,4 +26,10 @@ public interface RaceRepository {
     Optional<Checkpoint> findCheckpointById(UUID checkpointId);
 
     Race createRace(String slug, CreateRaceRequest request);
+
+    /**
+     * Idempotently upserts a discovered race and its distances.
+     * Returns a map of distance label -> persisted race_distance_id.
+     */
+    Map<String, UUID> upsertDiscoveredRace(DiscoveredRace discovered);
 }

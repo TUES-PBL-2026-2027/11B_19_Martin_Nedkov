@@ -1,10 +1,12 @@
 package bg.runscore.controller;
 
 import bg.runscore.dto.CreateSyncSourceRequest;
+import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncProviderDto;
 import bg.runscore.dto.SyncRunDto;
 import bg.runscore.dto.SyncSourceDto;
 import bg.runscore.dto.ToggleSyncRequest;
+import bg.runscore.service.RaceDiscoveryService;
 import bg.runscore.service.SyncOrchestratorService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -26,9 +28,26 @@ import java.util.UUID;
 public class SyncController {
 
     private final SyncOrchestratorService syncOrchestratorService;
+    private final RaceDiscoveryService raceDiscoveryService;
 
-    public SyncController(SyncOrchestratorService syncOrchestratorService) {
+    public SyncController(
+            SyncOrchestratorService syncOrchestratorService,
+            RaceDiscoveryService raceDiscoveryService
+    ) {
         this.syncOrchestratorService = syncOrchestratorService;
+        this.raceDiscoveryService = raceDiscoveryService;
+    }
+
+    @PostMapping("/discover")
+    public DiscoveryResponseDto discoverBulgarianRaces(
+            @RequestParam(defaultValue = "12") int maxEvents,
+            @RequestParam(defaultValue = "true") boolean syncResults
+    ) {
+        return raceDiscoveryService.discoverAndSyncAll(
+                Math.min(Math.max(maxEvents, 1), 30),
+                syncResults,
+                "manual"
+        );
     }
 
     @GetMapping("/providers")

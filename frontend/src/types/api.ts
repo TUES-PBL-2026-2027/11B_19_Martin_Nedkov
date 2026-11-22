@@ -190,3 +190,10 @@ export interface SyncRun {
   startedAt: string;
   finishedAt: string | null;
 }
+
+export interface DiscoveryResponse {
+  racesDiscovered: number;
+  distancesSynced: number;
+  finishersImported: number;
+  sourceSummaries: string[];
+}
