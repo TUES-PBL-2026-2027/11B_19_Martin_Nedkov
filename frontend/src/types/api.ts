@@ -137,3 +137,38 @@ export interface ImportCsvResponse {
   runnersCreated: number;
   resultsUpserted: number;
 }
+
+export interface SyncProvider {
+  providerKey: string;
+  displayName: string;
+  description: string;
+  requiresSourceUrl: boolean;
+}
+
+export interface SyncSource {
+  id: string;
+  raceDistanceId: string;
+  raceSlug: string;
+  raceName: string;
+  distanceLabel: string;
+  providerKey: string;
+  sourceUrl: string | null;
+  enabled: boolean;
+  pollIntervalSeconds: number;
+  lastSyncedAt: string | null;
+}
+
+export interface SyncRun {
+  id: string;
+  syncSourceId: string;
+  raceSlug: string;
+  raceName: string;
+  distanceLabel: string;
+  providerKey: string;
+  triggerType: 'scheduled' | 'manual';
+  status: 'success' | 'failed' | 'skipped';
+  recordsProcessed: number;
+  message: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}

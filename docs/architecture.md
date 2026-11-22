@@ -26,7 +26,7 @@ PostgreSQL 16 (Docker :5433 or Local, configurable via SPRING_DATASOURCE_URL)
 | **Abstraction** | `domain/model/Race.java`, `domain/importer/TimingImporter.java`, `domain/ranking/RankingStrategy.java`, `repository/*Repository.java` | Abstract base class and clean interfaces hiding implementation details from services and controllers. |
 | **Inheritance** | `RoadRace`, `TrailRace`, `TrackRace` extending `Race` | Shared event attributes & behavior live in `Race`; surface-specific logic lives in subclasses. |
 | **Polymorphism** | `Race.create(...)` + overridden `calculateDifficultyIndex(RaceDistance)` & `getSurfaceBadge()` | `RaceService` treats all races polymorphically as `Race`; `TrailRace` applies ITRA-inspired elevation weighting (`100m ≈ 1km × 1.15`), while `RoadRace` and `TrackRace` use their own formulas. |
-| **Strategy Pattern (Open/Closed)** | `TimingImporter` (`CsvTimingImporter`) & `RankingStrategy` (`StandardFinishRankingStrategy`, `LiveCheckpointRankingStrategy`) | Adding a new Bulgarian timing provider (e.g., `TracksportImporter` or `RaceTimingBgImporter`) requires adding a new class without modifying `TimingService`. |
+| **Strategy Pattern (Open/Closed)** | `TimingImporter` (`CsvTimingImporter`), `TimingFeedProvider` (`HttpCsvFeedProvider`, `DemoLiveSimulationProvider`), & `RankingStrategy` | Adding a new Bulgarian timing provider (e.g., `TracksportProvider` or `RaceTimingBgProvider`) requires adding a new class without modifying `TimingService` or `SyncOrchestratorService`. |
 | **Dependency Inversion** | `RaceService` / `RunnerService` / `TimingService` depend on repository & importer interfaces | Controllers and services never depend directly on JDBC implementation details. |
 
 ---
@@ -114,3 +114,9 @@ erDiagram
 | `PATCH` | `/api/runners/{slug}/privacy` | Toggle GDPR `is_hidden` flag |
 | `POST` | `/api/timing/races/{slug}/import-csv` | Bulk import CSV results via `TimingImporter` strategy |
 | `POST` | `/api/timing/races/{slug}/splits` | Record a volunteer live checkpoint split and return updated live standings |
+| `GET` | `/api/sync/providers` | List registered automated `TimingFeedProvider` adapters |
+| `GET` | `/api/sync/sources` | List configured automated feed sources (`sync_sources`) |
+| `POST` | `/api/sync/sources` | Connect an automated feed provider (e.g., remote HTTP CSV) to a race distance |
+| `PATCH` | `/api/sync/sources/{id}/toggle` | Enable/disable scheduled `@Scheduled` polling for a source |
+| `POST` | `/api/sync/sources/{id}/run` | Trigger an immediate manual sync and log audit entry in `sync_runs` |
+| `GET` | `/api/sync/runs` | View recent automated & manual sync audit logs |

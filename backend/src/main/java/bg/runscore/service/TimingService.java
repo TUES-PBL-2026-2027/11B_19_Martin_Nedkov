@@ -66,6 +66,11 @@ public class TimingService {
                 .orElseThrow(() -> new IllegalStateException("No CSV TimingImporter registered"));
 
         List<ParsedResultRow> rows = importer.parse(request.csvContent());
+        return importParsedRows(raceSlug, distance.getId(), rows);
+    }
+
+    @Transactional
+    public ImportCsvResponse importParsedRows(String raceSlug, UUID raceDistanceId, List<ParsedResultRow> rows) {
         int runnersCreated = 0;
         int resultsUpserted = 0;
 
@@ -93,7 +98,7 @@ public class TimingService {
 
             Long finishTimeMs = row.finishTime() != null ? row.finishTime().toMillis() : null;
             resultRepository.upsertResult(
-                    distance.getId(),
+                    raceDistanceId,
                     runner.getId(),
                     row.bibNumber(),
                     row.status(),

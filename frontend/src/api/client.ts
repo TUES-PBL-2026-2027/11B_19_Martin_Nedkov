@@ -7,6 +7,9 @@ import type {
   RaceSummary,
   RunnerProfile,
   RunnerSummary,
+  SyncProvider,
+  SyncRun,
+  SyncSource,
 } from '../types/api';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
@@ -110,5 +113,43 @@ export const api = {
         elapsedTime: elapsedTime?.trim() || undefined,
       }),
     });
+  },
+
+  listSyncProviders(): Promise<SyncProvider[]> {
+    return request<SyncProvider[]>('/api/sync/providers');
+  },
+
+  listSyncSources(): Promise<SyncSource[]> {
+    return request<SyncSource[]>('/api/sync/sources');
+  },
+
+  createSyncSource(payload: {
+    raceDistanceId: string;
+    providerKey: string;
+    sourceUrl?: string;
+    enabled: boolean;
+    pollIntervalSeconds: number;
+  }): Promise<SyncSource> {
+    return request<SyncSource>('/api/sync/sources', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleSyncSource(id: string, enabled: boolean): Promise<SyncSource> {
+    return request<SyncSource>(`/api/sync/sources/${encodeURIComponent(id)}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  runSyncSource(id: string): Promise<SyncRun> {
+    return request<SyncRun>(`/api/sync/sources/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+    });
+  },
+
+  listSyncRuns(limit = 20): Promise<SyncRun[]> {
+    return request<SyncRun[]>(`/api/sync/runs?limit=${limit}`);
   },
 };
