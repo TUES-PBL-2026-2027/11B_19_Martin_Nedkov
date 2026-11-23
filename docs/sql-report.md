@@ -1,0 +1,88 @@
+# PostgreSQL Database Design & SQL Report
+
+This document summarizes the relational database architecture, normalization, integrity constraints, indexing strategy, and advanced PostgreSQL queries used in **RunScore BG**.
+
+---
+
+## 1. Normalization (1NF → 2NF → 3NF)
+
+All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, and `05_auth.sql` satisfy Third Normal Form (3NF):
+
+1. **First Normal Form (1NF):**
+   - Every column holds an atomic value (durations are stored as integer milliseconds `finish_time_ms` / `elapsed_ms`, not comma-separated or unparsed strings).
+   - Multi-distance events (e.g., *Sofia Marathon* having `10 km`, `21.1 km`, `42.2 km`) are decomposed into `races` (1) → `race_distances` (N) instead of repeating distance columns.
+2. **Second Normal Form (2NF):**
+   - All tables use surrogate `UUID` primary keys (`gen_random_uuid()`), and every non-key attribute depends on the full key. Composite candidate keys are enforced with `UNIQUE` constraints (`(race_id, label)`, `(race_distance_id, runner_id)`, `(result_id, checkpoint_id)`).
+3. **Third Normal Form (3NF):**
+   - Derived values such as formatted durations (`01:19:12`), average pace (`3:45 /km`), and rankings (`overall_rank`, `gender_rank`, `category_rank`) are **never redundantly stored** in `results`—they are computed dynamically via immutable SQL functions and views (`v_race_leaderboard`, `v_live_standings`, `v_runner_pbs`) so updates never go stale.
+   - Authentication credentials live in `users`, separated from athlete identity in `runners` via nullable `runners.user_id`.
+
+---
+
+## 2. Integrity Constraints
+
+| Table | Primary & Foreign Keys | Domain (`CHECK`) & Uniqueness Constraints |
+|---|---|---|
+| `races` | `PK (id)` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track')`; `status IN ('upcoming', 'live', 'completed', 'cancelled')` |
+| `race_distances` | `PK (id)`, `FK race_id → races(id) ON DELETE CASCADE` | `distance_km > 0`; `elevation_gain_m >= 0`; `UNIQUE (race_id, label)` |
+| `users` | `PK (id)` | `email` `UNIQUE`; `role IN ('runner', 'organizer', 'admin')` |
+| `runners` | `PK (id)`, `FK user_id → users(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `user_id` `UNIQUE`; `strava_athlete_id` `UNIQUE`; `gender IN ('M', 'F', 'Other')`; `birth_year BETWEEN 1920 AND 2025` |
+| `results` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE`, `FK runner_id → runners(id) ON DELETE RESTRICT` | `status IN ('registered', 'running', 'finished', 'dnf', 'dns', 'dsq')`; `finish_time_ms IS NULL OR finish_time_ms > 0`; `UNIQUE (race_distance_id, runner_id)`; `UNIQUE (race_distance_id, bib_number)` |
+| `checkpoints` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `distance_km >= 0`; `order_index > 0`; `UNIQUE (race_distance_id, order_index)` |
+| `split_events` | `PK (id)`, `FK result_id → results(id) ON DELETE CASCADE`, `FK checkpoint_id → checkpoints(id) ON DELETE CASCADE` | `elapsed_ms > 0`; `UNIQUE (result_id, checkpoint_id)` |
+| `personal_records` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE` | `distance_km > 0`; `time_ms > 0`; `verification_source IN ('official_race', 'strava', 'self_reported')`; `UNIQUE (runner_id, verification_source, external_activity_id)` |
+| `sync_sources` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `poll_interval_seconds >= 5`; `UNIQUE (race_distance_id, provider_key)` |
+| `sync_runs` | `PK (id)`, `FK sync_source_id → sync_sources(id) ON DELETE CASCADE` | `trigger_type IN ('scheduled', 'manual')`; `status IN ('success', 'failed', 'skipped')` |
+
+---
+
+## 3. Indexing Strategy
+
+Beyond automatic B-tree indexes created for `PRIMARY KEY` and `UNIQUE` constraints, the schema defines targeted indexes for every hot query path:
+
+| Index Name | Table & Columns | Query Pattern Accelerated |
+|---|---|---|
+| `idx_races_status_date` | `races (status, start_date DESC)` | Race calendar filtering by `live` / `upcoming` / `completed` ordered chronologically |
+| `idx_races_city` | `races (city)` | City filter lookups (`Sofia`, `Plovdiv`, `Varna`) |
+| `idx_race_distances_race_id` | `race_distances (race_id)` | Joining race distances to parent events |
+| `idx_runners_normalized_name` | `runners (normalized_name)` | Fast Cyrillic/Latin athlete deduplication during imports & directory search |
+| `idx_runners_club` | `runners (club)` | Filtering and aggregating club stats |
+| `idx_runners_user_id` | `runners (user_id)` | Looking up the claimed athlete profile on login & `/api/auth/me` |
+| `idx_users_email` | `users (LOWER(email))` | Functional case-insensitive email lookup during authentication |
+| `idx_results_distance_time` | `results (race_distance_id, status, finish_time_ms ASC NULLS LAST)` | Pre-sorted leaderboard rendering & window rank computation |
+| `idx_results_runner_id` | `results (runner_id)` | Athlete race history & Personal Bests aggregation (`v_runner_pbs`) |
+| `idx_split_events_result_id` | `split_events (result_id)` | Fetching latest checkpoint per runner in `v_live_standings` |
+| `idx_split_events_checkpoint_id` | `split_events (checkpoint_id, elapsed_ms ASC)` | Checkpoint split ordering |
+| `idx_personal_records_runner` | `personal_records (runner_id, distance_km)` | Fetching Strava & self-reported PRs on athlete profiles |
+| `idx_sync_sources_enabled` | `sync_sources (enabled, last_synced_at)` | Scheduler lookup for due automated feeds (`findDueEnabledSources`) |
+| `idx_sync_runs_started_at` | `sync_runs (started_at DESC)` | Audit log timeline in Organizer Studio |
+
+---
+
+## 4. Advanced PostgreSQL Features Used
+
+1. **Window Functions (`RANK() OVER`):**
+   - `v_race_leaderboard` computes `overall_rank`, `gender_rank`, and `category_rank` in one pass with `PARTITION BY` over `race_distance_id`, `(race_distance_id, gender)`, and `(race_distance_id, category)`.
+   - `v_live_standings` ranks active runners by farthest checkpoint reached (`last_checkpoint_order DESC`) and fastest split (`elapsed_ms ASC`).
+2. **PostgreSQL `DISTINCT ON`:**
+   - `v_live_standings` uses `DISTINCT ON (se.result_id)` inside a CTE (`latest_splits`) to pick each active runner's farthest checkpoint.
+   - `v_runner_pbs` uses `DISTINCT ON (res.runner_id, rd.distance_km)` ordered by `res.finish_time_ms ASC` to extract each runner's fastest official time per distance.
+3. **Immutable SQL Functions:**
+   - `format_duration_ms(BIGINT)` and `format_pace_per_km(BIGINT, NUMERIC)` are marked `IMMUTABLE`, enabling the planner to evaluate formatting consistently inside views and queries.
+4. **Idempotent Upserts (`ON CONFLICT ... DO UPDATE`):**
+   - Used across `results`, `split_events`, `races`, `race_distances`, `personal_records`, and `sync_sources` so repeated automated syncs never create duplicate rows.
+5. **Conditional Aggregates (`FILTER (WHERE ...)`):**
+   - Demonstrated in `db/queries/examples.sql` for computing per-club finisher counts and total distance raced.
+6. **Time Interval Arithmetic (`make_interval`):**
+   - `PostgresSyncRepository.findDueEnabledSources()` uses `last_synced_at + make_interval(secs => poll_interval_seconds) <= NOW()` directly in SQL.
+
+---
+
+## 5. Running `EXPLAIN (ANALYZE, BUFFERS)` Live
+
+Start PostgreSQL via Docker and pipe [explain_analyze.sql](file:///c:/Workspace/Career/runscore-bg/db/queries/explain_analyze.sql) into `psql` to inspect real execution plans, index scans, and buffer hits on the populated dataset:
+
+```powershell
+docker compose up -d postgres
+Get-Content db/queries/explain_analyze.sql | docker exec -i runscore_bg_postgres psql -U runscore -d runscore_bg
+```

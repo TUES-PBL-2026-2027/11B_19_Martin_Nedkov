@@ -1,0 +1,83 @@
+name: RunScore BG CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-test:
+    name: Java 21 Backend Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run JUnit 5 Tests
+        working-directory: backend
+        run: |
+          sed -i 's/\r$//' mvnw
+          chmod +x mvnw
+          ./mvnw -B test
+
+      - name: Package Spring Boot JAR
+        working-directory: backend
+        run: ./mvnw -B -DskipTests package
+
+  frontend-build:
+    name: React + TypeScript Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Dependencies & Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  postgres-schema-check:
+    name: PostgreSQL Schema, Seed & Queries Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: runscore_bg
+          POSTGRES_USER: runscore
+          POSTGRES_PASSWORD: runscore_ci
+        options: >-
+          --health-cmd="pg_isready -U runscore -d runscore_bg"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+        ports:
+          - 5432:5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run All SQL Migrations & Example Queries
+        env:
+          PGPASSWORD: runscore_ci
+        run: |
+          for file in db/init/*.sql; do
+            echo "Applying $file..."
+            psql -h localhost -U runscore -d runscore_bg -v ON_ERROR_STOP=1 -f "$file"
+          done
+          echo "Running db/queries/examples.sql..."
+          psql -h localhost -U runscore -d runscore_bg -v ON_ERROR_STOP=1 -f db/queries/examples.sql

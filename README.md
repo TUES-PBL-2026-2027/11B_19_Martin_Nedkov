@@ -1,73 +1,85 @@
 # RunScore BG
 
-A fast, mobile-first hub for **Bulgarian running races, live checkpoint standings, unified results, and runner profiles (PBs)**.
+A fast, mobile-first hub for **Bulgarian running races, live checkpoint standings, unified results, athlete profiles, and shareable Story cards**.
 
-Built as a full-stack **PostgreSQL + Java 21 (Spring Boot + JDBC) + React (TypeScript + Tailwind)** MVP following clean **OOP** and **SOLID** principles.
+Built with **PostgreSQL 16 + Java 21 (Spring Boot 3 + raw JDBC) + React 19 (TypeScript + Tailwind CSS)** following clean **OOP**, **SOLID**, and **3NF** database design principles.
 
 ## Project Structure
 
 ```text
 runscore-bg/
-├── docker-compose.yml          # PostgreSQL 16 + optional pgAdmin
+├── .github/workflows/ci.yml    # GitHub Actions CI (JUnit 5 tests, Vite TS build, Postgres SQL check)
+├── docker-compose.yml          # Full-stack Docker setup (Postgres 16 + Java Backend + Nginx Frontend)
 ├── .env.example                # Environment variables template
 ├── db/
-│   ├── init/
-│   │   ├── 01_schema.sql       # 3NF tables, constraints, indexes, functions & views
-│   │   └── 02_seed.sql         # Bulgarian races (Sofia Marathon, 5kmrun, Vitosha 100, Pirin Ultra)
+│   ├── init/                   # Auto-executed PostgreSQL schema, seed, automation, PR & auth migrations
 │   └── queries/
-│       └── examples.sql        # Ready-to-run SQL demo queries
+│       ├── examples.sql        # Ready-to-run SQL demo queries
+│       └── explain_analyze.sql # EXPLAIN (ANALYZE, BUFFERS) index benchmark script
 ├── backend/                    # Java 21 + Spring Boot 3 + raw PostgreSQL JDBC + JUnit 5
+│   ├── Dockerfile              # Multi-stage JDK 21 build -> JRE 21 Alpine runtime
 │   ├── mvnw / mvnw.cmd         # Maven Wrapper (no separate Maven install needed)
-│   ├── pom.xml
 │   └── src/
 │       ├── main/java/bg/runscore/
-│       │   ├── domain/         # OOP models (Race hierarchy, RaceTime VO, Strategies, Transliterator)
+│       │   ├── domain/         # OOP models (Race hierarchy, RaceTime VO, Auth, Sync, Discovery)
 │       │   ├── dto/            # Immutable API request/response records
 │       │   ├── repository/     # Repository interfaces + Postgres JDBC implementations
-│       │   ├── service/        # Business logic layer
+│       │   ├── scheduler/      # @Scheduled automated polling & nightly BG discovery
+│       │   ├── service/        # Business logic & ownership guards
 │       │   └── controller/     # REST API controllers + GlobalExceptionHandler
-│       └── test/java/bg/runscore/domain/  # JUnit 5 OOP & domain unit tests
+│       └── test/java/bg/runscore/domain/  # 14 JUnit 5 unit tests
 ├── frontend/                   # React 19 + Vite + TypeScript + Tailwind CSS v4
+│   ├── Dockerfile              # Multi-stage Node 22 build -> Nginx 1.27 Alpine reverse proxy
+│   ├── nginx.conf              # Static SPA serving + /api/* proxy to Java backend
 │   └── src/
-│       ├── api/client.ts       # Typed REST API client
-│       ├── components/         # Navbar, StatusBadge, SurfaceBadge
+│       ├── api/client.ts       # Typed REST API client with Bearer JWT support
+│       ├── context/            # AuthContext (JWT session state)
+│       ├── utils/              # Canvas 2D 1080x1920 Instagram Story card renderer
+│       ├── components/         # Navbar (global search), AuthModal, StoryShareModal, BrandLogo
 │       └── pages/              # RacesPage, RaceDetailPage, RunnersPage, RunnerProfilePage, TimingHubPage
 └── docs/
-    └── architecture.md         # ER diagram, OOP breakdown & REST API overview
+    ├── architecture.md         # System overview, OOP table, UML classDiagram, ER diagram & API docs
+    └── sql-report.md           # 3NF normalization, constraints, indexing strategy & PostgreSQL features
 ```
 
 ## Quick Start
 
-### 1. Start PostgreSQL
-**Option A — Docker (Recommended):**
+### Option A — Full Stack with One Command (Docker)
+Starts **PostgreSQL 16**, **Java 21 Backend (`:8085`)**, and **React + Nginx Frontend (`:3000`)** together:
 ```powershell
-docker compose up -d
+docker compose up --build -d
 ```
-*(Automatically runs `db/init/01_schema.sql` and `db/init/02_seed.sql` on first start.)*
+Then open **http://localhost:3000**. *(Add `--profile tools` to also launch pgAdmin at `http://localhost:5051`.)*
 
-**Option B — Local PostgreSQL (no Docker):**
-Create a database `runscore_bg` (user `runscore`, password `runscore_dev_pass`, or set `SPRING_DATASOURCE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`), then run `db/init/01_schema.sql` followed by `db/init/02_seed.sql`.
+### Option B — Local Development Mode
+1. **Start PostgreSQL (`:5433`):**
+   ```powershell
+   docker compose up -d postgres
+   ```
+2. **Start Java 21 Backend (`:8085`):**
+   ```powershell
+   cd backend
+   .\mvnw.cmd test          # Run all 14 JUnit 5 unit tests
+   .\mvnw.cmd spring-boot:run
+   ```
+3. **Start React Frontend (`:5173`):**
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Open **http://localhost:5173** — Vite proxies `/api/*` to the Java backend on port `8085`.
 
-### 2. Run the Java 21 Backend (`http://localhost:8085`)
-```powershell
-cd backend
-.\mvnw.cmd test          # Run JUnit 5 unit tests
-.\mvnw.cmd spring-boot:run
-```
+## Key Features
 
-### 3. Run the React Frontend (`http://localhost:5173`)
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-Open `http://localhost:5173` — Vite automatically proxies `/api/*` requests to the Java backend on port `8085`.
+- **Real Bulgarian Auto-Discovery (`5kmrun.bg`, `XLkmrun`, `Tracksport.Live`):** Automatically discovers races across Sofia, Plovdiv, Varna, Burgas, Pleven, and trail events nationwide, importing official finishers into unified profiles with Cyrillic ↔ Latin matching.
+- **Race Center & Paginated Leaderboards (`/` & `/races/:slug`):** Editorial sports layout with status/city/surface filters, distance tabs, Top 3 podiums, Gaps, Paces, and auto-refreshing Live Checkpoint standings.
+- **User Accounts, Profile Claiming & Ownership (`POST /api/auth/*`, `/runners/:slug`):** PBKDF2 password hashing + stateless HMAC-SHA256 JWT auth; runners can claim their existing race results, edit bio/club, toggle GDPR privacy, and log PRs.
+- **Anti-Cheat PR Verification & Strava OAuth2:** Distinguishes **Official Race**, **Strava Verified** (rejects manual Strava entries), and **Self-Reported** PR badges.
+- **1080×1920 Instagram Story Cards:** Generate and download crisp 9:16 PNG race finish or athlete PR cards in **Editorial**, **Carbon**, or transparent **Photo Sticker** styles.
+- **Organizer Studio (`/timing`):** Automated HTTP CSV & 5kmrun feed polling (`@Scheduled`), live mobile Checkpoint Tapper, and bulk CSV upload.
 
-## Key MVP Features
+## School Documentation
 
-- **Bulgarian Race Calendar (`/`):** Filter by Live / Upcoming / Results and Road / Trail / Track, search by race or city, view polymorphic **Effort Index** badges, and add new races.
-- **Race Detail & Live/Official Standings (`/races/:slug`):** Distance tabs, searchable leaderboard with gender filters, and auto-refreshing **Live Checkpoint Standings** (every 5s).
-- **Unified Runner Profiles (`/runners` & `/runners/:slug`):** Search in **Cyrillic or Latin** (`Иван` / `ivan`), view Personal Bests across distances, full race history, and a working **GDPR Hide/Restore Profile** toggle.
-- **Timing & CSV Importer Hub (`/timing`):**
-  - **DIY Volunteer Checkpoint Tapper:** Record a runner's bib at any checkpoint and watch live standings update immediately.
-  - **CSV Result Importer:** Bulk-import race results (with a one-click sample Bulgarian CSV) that automatically links Cyrillic/Latin names to runner profiles.
+- [Architecture, UML Class Diagram & ER Diagram](docs/architecture.md)
+- [PostgreSQL Design, Indexing & SQL Report](docs/sql-report.md)
