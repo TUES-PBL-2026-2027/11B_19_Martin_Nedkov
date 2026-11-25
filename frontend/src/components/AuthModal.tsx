@@ -107,12 +107,12 @@ export function AuthModal() {
 
           {mode === 'register' && (
             <div>
-              <label className="text-xs font-semibold text-neutral-700">Full name</label>
+              <label className="text-xs font-semibold text-neutral-700">Username</label>
               <input
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Elena Petrova"
+                placeholder="Choose a username"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#FC4C02]"
               />
             </div>
@@ -125,7 +125,7 @@ export function AuthModal() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              placeholder="Email address"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#FC4C02]"
             />
           </div>

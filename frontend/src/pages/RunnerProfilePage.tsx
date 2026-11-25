@@ -856,7 +856,7 @@ function AddPrModal({
               <input
                 value={eventName}
                 onChange={(e) => setEventName(e.target.value)}
-                placeholder="e.g. Южен парк"
+                placeholder="Race or location"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>

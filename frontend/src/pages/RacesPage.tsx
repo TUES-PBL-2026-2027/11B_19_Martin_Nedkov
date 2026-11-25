@@ -7,7 +7,6 @@ import {
   Radio,
   RefreshCw,
   Search,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
@@ -46,7 +45,7 @@ function formatDistancesSummary(race: RaceSummary): string {
 }
 
 export function RacesPage() {
-  const { user, openAuthModal } = useAuth();
+  const { user } = useAuth();
   const [races, setRaces] = useState<RaceSummary[]>([]);
   const [livePreview, setLivePreview] = useState<{
     race: RaceSummary;
@@ -207,10 +206,10 @@ export function RacesPage() {
         </Link>
       )}
 
-      {/* 2-Column Editorial Layout */}
+      {/* Main Race Calendar Layout */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Main Column */}
-        <div className="space-y-4 lg:col-span-8">
+        <div className={`space-y-4 ${livePreview ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
           {/* Status Tabs + Search & Filters Card */}
           <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             <div className="flex flex-col gap-2.5 border-b border-neutral-200 px-3.5 pt-2 sm:flex-row sm:items-center sm:justify-between sm:px-4">
@@ -323,10 +322,9 @@ export function RacesPage() {
           )}
         </div>
 
-        {/* Right Sidebar */}
-        <aside className="space-y-4 lg:col-span-4">
-          {/* Live Tracker Card */}
-          {livePreview && (
+        {/* Right Sidebar (only shown when a real race is live) */}
+        {livePreview && (
+          <aside className="hidden space-y-4 lg:col-span-4 lg:block">
             <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
               <div className="flex items-center justify-between">
                 <StatusBadge status="live" />
@@ -385,61 +383,8 @@ export function RacesPage() {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
-          )}
-
-          {/* Athlete Profile CTA Card */}
-          <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-            {user?.claimedRunnerSlug ? (
-              <>
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#15803D]">
-                  <UserCheck className="h-4 w-4" />
-                  Your Athlete Profile
-                </div>
-                <p className="mt-2 text-sm font-bold text-neutral-900">
-                  {user.claimedRunnerName ?? user.displayName}
-                </p>
-                <p className="mt-1 text-xs text-neutral-500">
-                  Manage your PRs, connect Strava for verified badges, or check your race history.
-                </p>
-                <Link
-                  to={`/runners/${user.claimedRunnerSlug}`}
-                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#E04300]"
-                >
-                  Open my profile
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </>
-            ) : (
-              <>
-                <h3 className="text-base font-extrabold text-neutral-900">
-                  Ran a 5kmrun or Bulgarian race?
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-neutral-500">
-                  Search your name in the athlete directory to claim your results, log your personal
-                  bests, and link your Strava runs.
-                </p>
-                <div className="mt-4 flex flex-col gap-2">
-                  <Link
-                    to="/runners"
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#E04300]"
-                  >
-                    Find my profile
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                  {!user && (
-                    <button
-                      type="button"
-                      onClick={() => openAuthModal('register')}
-                      className="inline-flex w-full items-center justify-center rounded-xl border border-neutral-200 bg-white px-4 py-2 text-xs font-bold text-neutral-700 transition hover:bg-neutral-50"
-                    >
-                      Create runner account
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </aside>
+          </aside>
+        )}
       </div>
 
       {canManageRaces && showCreateModal && (
@@ -608,7 +553,7 @@ function CreateRaceModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Varna Marathon 2027"
+              placeholder="Race name"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
@@ -700,7 +645,7 @@ function CreateRaceModal({
             <input
               value={organizerName}
               onChange={(e) => setOrganizerName(e.target.value)}
-              placeholder="e.g. Run Bulgaria"
+              placeholder="Organizer name"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>

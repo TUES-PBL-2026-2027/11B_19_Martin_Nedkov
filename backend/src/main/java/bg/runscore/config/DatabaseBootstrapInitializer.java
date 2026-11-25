@@ -92,18 +92,40 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                 }
                 log.info("Incremental SQL migrations completed.");
             } else {
-                log.info("Database schema already initialized (races & users tables present); skipping DB auto-init.");
+                log.info("Database schema already initialized (races & users tables present); applying idempotent maintenance scripts.");
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.execute("DELETE FROM races WHERE slug = 'vitosha-100-live-demo'");
+                }
+                List<Path> postScripts = listSqlScripts(sqlDir).stream()
+                        .filter(p -> {
+                            String name = p.getFileName().toString();
+                            return name.startsWith("06_") || name.startsWith("07_");
+                        })
+                        .toList();
+                for (Path script : postScripts) {
+                    executeSqlFile(conn, script);
+                }
             }
         }
     }
 
     private void triggerInitialDiscoveryIfNeeded() {
         try (Connection conn = dataSource.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM races")) {
-            long count = rs.next() ? rs.getLong(1) : 0L;
-            if (count <= 8L) {
-                log.info("Database currently has {} races. Scheduling async Bulgarian race discovery...", count);
+             Statement stmt = conn.createStatement()) {
+            long raceCount = 0L;
+            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM races")) {
+                raceCount = rs.next() ? rs.getLong(1) : 0L;
+            }
+            long multiPlatformSources = 0L;
+            try (ResultSet rs = stmt.executeQuery(
+                    "SELECT COUNT(*) FROM sync_sources WHERE provider_key IN ('tracksport-live', 'trailseries-bg')"
+            )) {
+                multiPlatformSources = rs.next() ? rs.getLong(1) : 0L;
+            }
+
+            if (raceCount <= 8L || multiPlatformSources == 0L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, multiPlatformSources={})...",
+                        raceCount, multiPlatformSources);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(3000L);

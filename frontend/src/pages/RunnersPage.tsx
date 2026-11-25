@@ -48,11 +48,8 @@ export function RunnersPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
-            Athlete Directory
+            Runners
           </h1>
-          <p className="mt-0.5 text-xs text-neutral-500 sm:mt-1 sm:text-sm">
-            Search in Cyrillic or Latin (e.g. &ldquo;Иван&rdquo; or &ldquo;ivan&rdquo;) — race results match automatically.
-          </p>
         </div>
 
         <button
@@ -63,12 +60,12 @@ export function RunnersPage() {
           {user?.claimedRunnerSlug ? (
             <>
               <UserCheck className="h-4 w-4" />
-              Open my profile
+              My runner profile
             </>
           ) : (
             <>
               <Plus className="h-4 w-4" />
-              Create my profile
+              Appear as a runner
             </>
           )}
         </button>
@@ -79,7 +76,7 @@ export function RunnersPage() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search runner name, club (Begach, 5kmrun), or city..."
+          placeholder="Search runners, clubs, or cities..."
           className="w-full rounded-2xl border border-neutral-200 bg-white py-3.5 pl-11 pr-4 text-sm text-neutral-900 placeholder-neutral-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition focus:border-[#FC4C02]"
         />
       </div>
@@ -152,7 +149,6 @@ export function RunnersPage() {
 
       {showCreate && (
         <CreateRunnerModal
-          defaultName={user?.displayName ?? ''}
           onClose={() => setShowCreate(false)}
           onCreated={async (slug) => {
             setShowCreate(false);
@@ -166,15 +162,13 @@ export function RunnersPage() {
 }
 
 function CreateRunnerModal({
-  defaultName,
   onClose,
   onCreated,
 }: {
-  defaultName: string;
   onClose: () => void;
   onCreated: (slug: string) => Promise<void>;
 }) {
-  const [fullName, setFullName] = useState(defaultName);
+  const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState('M');
   const [birthYear, setBirthYear] = useState('');
   const [city, setCity] = useState('');
@@ -225,12 +219,12 @@ function CreateRunnerModal({
             </p>
           )}
           <div>
-            <label className="text-xs font-semibold text-neutral-700">Full name</label>
+            <label className="text-xs font-semibold text-neutral-700">Real name</label>
             <input
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Ivan Petrov"
+              placeholder="Name as on official race results"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
@@ -256,7 +250,7 @@ function CreateRunnerModal({
                 max={2025}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
-                placeholder="e.g. 1996"
+                placeholder="YYYY"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -268,7 +262,7 @@ function CreateRunnerModal({
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                placeholder="e.g. Sofia"
+                placeholder="City"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -277,7 +271,7 @@ function CreateRunnerModal({
               <input
                 value={club}
                 onChange={(e) => setClub(e.target.value)}
-                placeholder="e.g. Begach"
+                placeholder="Club name"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -289,7 +283,7 @@ function CreateRunnerModal({
               rows={2}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              placeholder="Chasing sub-19 5K & Vitosha 100 finisher..."
+              placeholder="Short bio or running goal"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>

@@ -613,7 +613,7 @@ export function TimingHubPage() {
                 required
                 value={bibNumber}
                 onChange={(e) => setBibNumber(e.target.value)}
-                placeholder="e.g. 703"
+                placeholder="Bib number"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 font-mono-time text-base text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -625,7 +625,7 @@ export function TimingHubPage() {
               <input
                 value={elapsedTime}
                 onChange={(e) => setElapsedTime(e.target.value)}
-                placeholder="e.g. 04:35:00"
+                placeholder="HH:MM:SS"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 font-mono-time text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
