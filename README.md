@@ -83,3 +83,9 @@ Then open **http://localhost:3000**. *(Add `--profile tools` to also launch pgAd
 
 - [Architecture, UML Class Diagram & ER Diagram](docs/architecture.md)
 - [PostgreSQL Design, Indexing & SQL Report](docs/sql-report.md)
+
+## Cloud Deployment
+
+- **Render Blueprint (Java 21 API + PostgreSQL):** [`render.yaml`](render.yaml) — auto-initializes `db/init/*.sql`, exposes `GET /api/health`, and supports Neon/Railway `DATABASE_URL` URIs out of the box.
+- **Vercel SPA Config:** [`frontend/vercel.json`](frontend/vercel.json)
+- **Step-by-Step Hosting Guide:** [Cloud Deployment Guide](docs/deployment.md)

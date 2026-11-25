@@ -17,7 +17,7 @@ import type {
   SyncSource,
 } from '../types/api';
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? '';
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, '');
 const TOKEN_STORAGE_KEY = 'runscore_auth_token';
 
 export function getStoredToken(): string | null {

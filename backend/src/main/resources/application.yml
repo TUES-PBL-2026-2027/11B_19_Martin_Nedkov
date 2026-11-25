@@ -1,11 +1,11 @@
 server:
-  port: ${SERVER_PORT:8085}
+  port: ${PORT:${SERVER_PORT:8085}}
 
 spring:
   application:
     name: runscore-bg-backend
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/runscore_bg}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5433}/${POSTGRES_DB:runscore_bg}?sslmode=${POSTGRES_SSLMODE:prefer}}
     username: ${POSTGRES_USER:runscore}
     password: ${POSTGRES_PASSWORD:runscore_dev_pass}
     driver-class-name: org.postgresql.Driver
@@ -14,8 +14,12 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  db:
+    auto-init: ${DB_AUTO_INIT:false}
+    init-dir: ${DB_INIT_DIR:/app/db/init}
   sync:
     scheduler-delay-ms: ${SYNC_SCHEDULER_DELAY_MS:10000}
+    discover-on-startup: ${DISCOVER_ON_STARTUP:false}
   strava:
     client-id: ${STRAVA_CLIENT_ID:}
     client-secret: ${STRAVA_CLIENT_SECRET:}
