@@ -1,0 +1,53 @@
+name: Race-Day Keep-Alive & Auto-Sync
+
+on:
+  schedule:
+    # Keep Render awake during weekend race hours (06:00-13:50 UTC = 08:00-15:50 Sofia EET)
+    - cron: '*/10 6-13 * * 6,0'
+    # Trigger fresh Bulgarian race & 5kmrun result sync right after Saturday runs finish
+    - cron: '15 9,10,11 * * 6'
+  workflow_dispatch:
+    inputs:
+      sync_now:
+        description: 'Run Bulgarian race discovery & result sync after health ping'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  keepalive-and-sync:
+    name: Wake API & Sync Race Results
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+    steps:
+      - name: Check API_BASE_URL configuration
+        id: config
+        run: |
+          BASE_URL="${API_BASE_URL%/}"
+          if [ -z "$BASE_URL" ]; then
+            echo "API_BASE_URL repository variable is not set yet; skipping keep-alive ping."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          echo "base_url=$BASE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Wake Render backend via GET /api/health
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          echo "Pinging ${{ steps.config.outputs.base_url }}/api/health..."
+          curl --fail --silent --show-error --max-time 60 "${{ steps.config.outputs.base_url }}/api/health"
+          echo ""
+
+      - name: Sync Saturday 5kmrun & Bulgarian race results
+        if: >-
+          steps.config.outputs.configured == 'true' &&
+          (github.event.schedule == '15 9,10,11 * * 6' ||
+           (github.event_name == 'workflow_dispatch' && inputs.sync_now == true))
+        run: |
+          echo "Triggering automated discovery & result sync..."
+          curl --fail --silent --show-error --max-time 120 -X POST \
+            "${{ steps.config.outputs.base_url }}/api/sync/discover?maxEvents=12&syncResults=true"
+          echo ""

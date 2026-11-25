@@ -59,16 +59,21 @@ Render's free PostgreSQL tier expires **30 days** after creation. Whenever you w
 
 ---
 
-## 3. Saturday 5kmrun Cold-Start Tip
+## 3. Automated Race-Day Keep-Alive & Post-Race Sync
 
 Free Render web services sleep after **15 minutes without traffic** (first wake-up takes ~30–50 seconds).
 
-Before Saturday morning's `5kmrun`:
-- Create a free monitor on [cron-job.org](https://cron-job.org) or [uptimerobot.com](https://uptimerobot.com) pinging:
-  ```text
-  GET https://runscore-bg-api.onrender.com/api/health
-  ```
-  every **10 minutes** (or just open the site once on your phone 2 minutes before showing other runners).
+The repository includes [`.github/workflows/race-day-keepalive.yml`](../.github/workflows/race-day-keepalive.yml) so you never have to wake the server manually before a race:
+- **Weekend Race Hours (`*/10 6-13 * * 6,0`):** Pings `GET /api/health` every **10 minutes** on Saturdays and Sundays (`08:00–15:50 Sofia EET`) so the backend stays hot when runners open it on their phones.
+- **Saturday Post-Race Sync (`15 9,10,11 * * 6`):** Automatically calls `POST /api/sync/discover?maxEvents=12&syncResults=true` after Saturday `5kmrun` finishes so fresh results appear automatically.
+
+To activate it once your Render backend is live, set the `API_BASE_URL` GitHub Actions repository variable:
+
+```powershell
+gh variable set API_BASE_URL --body "https://runscore-bg-api.onrender.com"
+```
+
+*(If you also want 24/7 keep-alive on weekdays, add a free monitor on [cron-job.org](https://cron-job.org) or [uptimerobot.com](https://uptimerobot.com) pinging `GET https://runscore-bg-api.onrender.com/api/health` every 10 minutes.)*
 
 ---
 
