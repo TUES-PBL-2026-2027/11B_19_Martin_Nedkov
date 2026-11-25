@@ -85,8 +85,6 @@ public interface RunnerRepository {
 
     List<RunnerHistoryDto> findRaceHistory(UUID runnerId);
 
-    List<FinishedResultRow> findFinishedResultsLastYears(int years);
-
     void saveStravaTokens(
             UUID runnerId,
             long stravaAthleteId,
@@ -102,26 +100,6 @@ public interface RunnerRepository {
             String accessToken,
             String refreshToken,
             OffsetDateTime expiresAt
-    ) {
-    }
-
-    record FinishedResultRow(
-            UUID runnerId,
-            String runnerSlug,
-            String runnerName,
-            String gender,
-            String club,
-            String city,
-            String raceSlug,
-            String raceName,
-            OffsetDateTime startDate,
-            String surface,
-            String distanceLabel,
-            BigDecimal distanceKm,
-            int elevationGainM,
-            long finishTimeMs,
-            String finishTimeFormatted,
-            String pacePerKm
     ) {
     }
 }

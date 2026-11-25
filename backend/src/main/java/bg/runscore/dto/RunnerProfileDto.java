@@ -17,9 +17,6 @@ public record RunnerProfileDto(
         boolean ownedByCurrentUser,
         boolean stravaConnected,
         Long stravaAthleteId,
-        Double performanceIndexPct,
-        Integer performanceIndexPoints,
-        String performanceTier,
         List<RunnerPbDto> personalBests,
         List<RunnerHistoryDto> raceHistory
 ) {

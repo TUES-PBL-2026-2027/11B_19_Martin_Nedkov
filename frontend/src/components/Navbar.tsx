@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Calendar, LogOut, Search, Timer, Trophy, User, Users, X } from 'lucide-react';
+import { Calendar, LogOut, Search, Timer, User, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
@@ -20,10 +20,8 @@ export function Navbar() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const mobileSearchRef = useRef<HTMLDivElement | null>(null);
 
-  const isRankingsActive = pathname === '/' || pathname.startsWith('/rankings');
-  const isRacesActive = pathname.startsWith('/races');
+  const isRacesActive = pathname === '/' || pathname.startsWith('/races');
   const isRunnersActive = pathname.startsWith('/runners');
-  const isConverterActive = pathname.startsWith('/calculator');
   const isOrganizersActive = pathname.startsWith('/timing');
   const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
 
@@ -198,12 +196,12 @@ export function Navbar() {
               <Link
                 to="/"
                 className={`border-b-2 py-5 text-sm font-semibold transition ${
-                  isRankingsActive
+                  isRacesActive
                     ? 'border-[#FC4C02] text-neutral-900'
                     : 'border-transparent text-neutral-500 hover:text-neutral-900'
                 }`}
               >
-                Rankings
+                Races
               </Link>
               <Link
                 to="/runners"
@@ -214,26 +212,6 @@ export function Navbar() {
                 }`}
               >
                 Runners
-              </Link>
-              <Link
-                to="/calculator"
-                className={`border-b-2 py-5 text-sm font-semibold transition ${
-                  isConverterActive
-                    ? 'border-[#FC4C02] text-neutral-900'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                Converter
-              </Link>
-              <Link
-                to="/races"
-                className={`border-b-2 py-5 text-sm font-semibold transition ${
-                  isRacesActive
-                    ? 'border-[#FC4C02] text-neutral-900'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                Races
               </Link>
               {canManageRaces && (
                 <Link
@@ -365,15 +343,15 @@ export function Navbar() {
         <Link
           to="/"
           className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition ${
-            isRankingsActive ? 'text-[#FC4C02]' : 'text-neutral-500'
+            isRacesActive ? 'text-[#FC4C02]' : 'text-neutral-500'
           }`}
         >
           <span
-            className={`rounded-full px-3 py-0.5 ${isRankingsActive ? 'bg-[#FC4C02]/10' : ''}`}
+            className={`rounded-full px-3 py-0.5 ${isRacesActive ? 'bg-[#FC4C02]/10' : ''}`}
           >
-            <Trophy className="h-5 w-5" />
+            <Calendar className="h-5 w-5" />
           </span>
-          Rankings
+          Races
         </Link>
         <Link
           to="/runners"
@@ -387,32 +365,6 @@ export function Navbar() {
             <Users className="h-5 w-5" />
           </span>
           Runners
-        </Link>
-        <Link
-          to="/calculator"
-          className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition ${
-            isConverterActive ? 'text-[#FC4C02]' : 'text-neutral-500'
-          }`}
-        >
-          <span
-            className={`rounded-full px-3 py-0.5 ${isConverterActive ? 'bg-[#FC4C02]/10' : ''}`}
-          >
-            <ArrowRightLeft className="h-5 w-5" />
-          </span>
-          Converter
-        </Link>
-        <Link
-          to="/races"
-          className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition ${
-            isRacesActive ? 'text-[#FC4C02]' : 'text-neutral-500'
-          }`}
-        >
-          <span
-            className={`rounded-full px-3 py-0.5 ${isRacesActive ? 'bg-[#FC4C02]/10' : ''}`}
-          >
-            <Calendar className="h-5 w-5" />
-          </span>
-          Races
         </Link>
         {canManageRaces && (
           <Link
@@ -428,6 +380,28 @@ export function Navbar() {
             </span>
             Studio
           </Link>
+        )}
+        {user ? (
+          <Link
+            to={user.claimedRunnerSlug ? `/runners/${user.claimedRunnerSlug}` : '/runners'}
+            className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-neutral-700"
+          >
+            <span className="rounded-full bg-orange-50 px-3 py-0.5">
+              <User className="h-5 w-5 text-[#FC4C02]" />
+            </span>
+            Profile
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openAuthModal('login')}
+            className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-neutral-500"
+          >
+            <span className="rounded-full px-3 py-0.5">
+              <User className="h-5 w-5" />
+            </span>
+            Sign in
+          </button>
         )}
       </nav>
     </>

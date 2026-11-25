@@ -2,10 +2,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthModal } from './components/AuthModal';
 import { Navbar } from './components/Navbar';
 import { AuthProvider } from './context/AuthContext';
-import { CalculatorPage } from './pages/CalculatorPage';
 import { RaceDetailPage } from './pages/RaceDetailPage';
 import { RacesPage } from './pages/RacesPage';
-import { RankingsPage } from './pages/RankingsPage';
 import { RunnerProfilePage } from './pages/RunnerProfilePage';
 import { RunnersPage } from './pages/RunnersPage';
 import { TimingHubPage } from './pages/TimingHubPage';
@@ -19,10 +17,7 @@ export function App() {
           <AuthModal />
           <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-4 sm:py-7">
             <Routes>
-              <Route path="/" element={<RankingsPage />} />
-              <Route path="/rankings" element={<RankingsPage />} />
-              <Route path="/calculator" element={<CalculatorPage />} />
-              <Route path="/races" element={<RacesPage />} />
+              <Route path="/" element={<RacesPage />} />
               <Route path="/races/:slug" element={<RaceDetailPage />} />
               <Route path="/runners" element={<RunnersPage />} />
               <Route path="/runners/:slug" element={<RunnerProfilePage />} />

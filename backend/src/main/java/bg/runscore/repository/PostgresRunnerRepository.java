@@ -366,58 +366,6 @@ public class PostgresRunnerRepository implements RunnerRepository {
     }
 
     @Override
-    public List<FinishedResultRow> findFinishedResultsLastYears(int years) {
-        return jdbcClient.sql("""
-                        SELECT
-                            run.id AS runner_id,
-                            run.slug AS runner_slug,
-                            run.full_name AS runner_name,
-                            run.gender,
-                            run.club,
-                            run.city,
-                            ra.slug AS race_slug,
-                            ra.name AS race_name,
-                            ra.start_date,
-                            ra.surface,
-                            rd.label AS distance_label,
-                            rd.distance_km,
-                            rd.elevation_gain_m,
-                            res.finish_time_ms,
-                            format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
-                            format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km
-                        FROM results res
-                        JOIN race_distances rd ON rd.id = res.race_distance_id
-                        JOIN races ra ON ra.id = rd.race_id
-                        JOIN runners run ON run.id = res.runner_id
-                        WHERE res.status = 'finished'
-                          AND res.finish_time_ms IS NOT NULL
-                          AND run.is_hidden = FALSE
-                          AND ra.start_date >= NOW() - make_interval(years => :years)
-                        ORDER BY ra.start_date DESC
-                        """)
-                .param("years", Math.max(1, years))
-                .query((rs, rowNum) -> new FinishedResultRow(
-                        rs.getObject("runner_id", UUID.class),
-                        rs.getString("runner_slug"),
-                        rs.getString("runner_name"),
-                        rs.getString("gender"),
-                        rs.getString("club"),
-                        rs.getString("city"),
-                        rs.getString("race_slug"),
-                        rs.getString("race_name"),
-                        rs.getObject("start_date", OffsetDateTime.class),
-                        rs.getString("surface"),
-                        rs.getString("distance_label"),
-                        rs.getBigDecimal("distance_km"),
-                        rs.getInt("elevation_gain_m"),
-                        rs.getLong("finish_time_ms"),
-                        rs.getString("finish_time_formatted"),
-                        rs.getString("pace_per_km")
-                ))
-                .list();
-    }
-
-    @Override
     public void saveStravaTokens(
             UUID runnerId,
             long stravaAthleteId,

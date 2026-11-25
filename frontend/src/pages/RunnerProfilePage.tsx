@@ -225,7 +225,7 @@ export function RunnerProfilePage() {
           <div>
             <p className="text-sm font-bold text-neutral-900">Is this your runner profile?</p>
             <p className="mt-0.5 text-xs text-neutral-600">
-              Verify with your bib number, 5kmrun ID, or Strava GPS activity to claim your results and manage your PRs.
+              Verify with your race bib or runner ID to claim your results and manage your PRs.
             </p>
           </div>
           <button
@@ -342,32 +342,10 @@ export function RunnerProfilePage() {
         </div>
 
         {/* Summary Metrics */}
-        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-neutral-100 pt-4 sm:mt-5 sm:grid-cols-4 sm:gap-3">
-          <div className="rounded-xl bg-orange-50/70 p-2.5 ring-1 ring-orange-200/70 sm:p-3.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#FC4C02] sm:text-[11px]">
-              RunHub Index
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
-                {profile.performanceIndexPct !== null
-                  ? `${profile.performanceIndexPct.toFixed(1)}%`
-                  : '—'}
-              </span>
-              {profile.performanceIndexPoints !== null && (
-                <span className="font-mono-time text-xs font-bold text-[#FC4C02]">
-                  {profile.performanceIndexPoints} pts
-                </span>
-              )}
-            </div>
-            {profile.performanceTier && (
-              <div className="mt-0.5 text-[11px] font-semibold text-neutral-600">
-                {profile.performanceTier}
-              </div>
-            )}
-          </div>
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-neutral-100 pt-4 sm:mt-5 sm:gap-3">
           <div className="rounded-xl bg-[#F5F6F8] p-2.5 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 sm:text-[11px]">
-              Races (3y)
+              Races
             </div>
             <div className="mt-1 font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
               {finishedRaces.length}
@@ -375,7 +353,7 @@ export function RunnerProfilePage() {
           </div>
           <div className="rounded-xl bg-[#F5F6F8] p-2.5 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 sm:text-[11px]">
-              Distance (3y)
+              Distance
             </div>
             <div className="mt-1 font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
               {totalKmRaced.toFixed(1)}{' '}
@@ -393,7 +371,7 @@ export function RunnerProfilePage() {
         </div>
       </div>
 
-      {/* Owner-only Strava Verification Card (hidden when Strava OAuth is not active on server) */}
+      {/* Owner-only Strava Verification Card (only shown when configured on server or for admins) */}
       {isOwner && (stravaStatus?.configured || user?.role === 'admin') && (
         <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1167,17 +1145,17 @@ function ClaimProfileModal({
             {hasOfficialBibs ? (
               <div>
                 <label className="text-xs font-semibold text-neutral-700">
-                  Race bib number or 5kmrun ID
+                  Race bib or runner ID
                 </label>
                 <p className="mt-0.5 text-[11px] text-neutral-500">
-                  Enter the bib number or 5kmrun runner ID from one of your official races on this
+                  Enter the bib number or runner ID from one of your official races on this
                   profile.
                 </p>
                 <input
                   required
                   value={bibOrId}
                   onChange={(e) => setBibOrId(e.target.value)}
-                  placeholder="Bib number or 5kmrun ID"
+                  placeholder="Race bib or runner ID"
                   className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 font-mono-time text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
                 />
               </div>
