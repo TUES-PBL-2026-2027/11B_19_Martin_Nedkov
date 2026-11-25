@@ -176,9 +176,9 @@ function CreateRunnerModal({
 }) {
   const [fullName, setFullName] = useState(defaultName);
   const [gender, setGender] = useState('M');
-  const [birthYear, setBirthYear] = useState('2009');
-  const [city, setCity] = useState('Sofia');
-  const [club, setClub] = useState('5kmrun Sofia');
+  const [birthYear, setBirthYear] = useState('');
+  const [city, setCity] = useState('');
+  const [club, setClub] = useState('');
   const [bio, setBio] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -230,7 +230,7 @@ function CreateRunnerModal({
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Мартин Недков"
+              placeholder="e.g. Ivan Petrov"
               className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
             />
           </div>
@@ -256,6 +256,7 @@ function CreateRunnerModal({
                 max={2025}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
+                placeholder="e.g. 1996"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -267,6 +268,7 @@ function CreateRunnerModal({
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g. Sofia"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>
@@ -275,6 +277,7 @@ function CreateRunnerModal({
               <input
                 value={club}
                 onChange={(e) => setClub(e.target.value)}
+                placeholder="e.g. Begach"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               />
             </div>

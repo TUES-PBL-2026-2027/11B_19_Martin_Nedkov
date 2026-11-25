@@ -62,6 +62,20 @@ public class PostgresUserRepository implements UserRepository {
                 .single();
     }
 
+    @Override
+    public UserAccount updateRole(UUID id, String role) {
+        return jdbcClient.sql("""
+                        UPDATE users
+                        SET role = :role
+                        WHERE id = :id
+                        RETURNING id, email, password_hash, display_name, role, created_at
+                        """)
+                .param("id", id)
+                .param("role", role)
+                .query(this::mapUser)
+                .single();
+    }
+
     private UserAccount mapUser(ResultSet rs, int rowNum) throws SQLException {
         return new UserAccount(
                 rs.getObject("id", UUID.class),

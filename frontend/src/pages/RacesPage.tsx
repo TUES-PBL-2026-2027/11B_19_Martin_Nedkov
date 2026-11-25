@@ -126,6 +126,7 @@ export function RacesPage() {
   const completedRaces = visibleRaces.filter((r) => r.status === 'completed');
 
   const spotlightTotalKm = livePreview?.race.distances[0]?.distanceKm ?? 100;
+  const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
 
   return (
     <div className="space-y-6">
@@ -135,30 +136,29 @@ export function RacesPage() {
           <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Bulgarian Races
           </h1>
-          <p className="mt-0.5 text-xs text-neutral-500 sm:mt-1 sm:text-sm">
-            5kmrun, XLkmrun, Tracksport.Live, and RunBG Trail Series — results, calendar &amp; live splits.
-          </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-          <button
-            type="button"
-            onClick={() => void handleDiscoverAll()}
-            disabled={discovering}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-bold text-neutral-700 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 disabled:opacity-60 sm:py-2"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 text-[#FC4C02] ${discovering ? 'animate-spin' : ''}`} />
-            {discovering ? 'Syncing...' : 'Sync latest'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300] active:bg-[#CC3B00] sm:py-2"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add race
-          </button>
-        </div>
+        {canManageRaces && (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <button
+              type="button"
+              onClick={() => void handleDiscoverAll()}
+              disabled={discovering}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-bold text-neutral-700 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 disabled:opacity-60 sm:py-2"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-[#FC4C02] ${discovering ? 'animate-spin' : ''}`} />
+              {discovering ? 'Syncing...' : 'Sync latest'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300] active:bg-[#CC3B00] sm:py-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add race
+            </button>
+          </div>
+        )}
       </div>
 
       {discoveryNotice && (
@@ -442,7 +442,7 @@ export function RacesPage() {
         </aside>
       </div>
 
-      {showCreateModal && (
+      {canManageRaces && showCreateModal && (
         <CreateRaceModal
           onClose={() => setShowCreateModal(false)}
           onCreated={() => {

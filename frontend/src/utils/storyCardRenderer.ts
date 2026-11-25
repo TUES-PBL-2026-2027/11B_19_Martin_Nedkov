@@ -201,7 +201,7 @@ function drawBrandMark(
   y: number,
   size: number,
   bgColor: string,
-  fgColor: string
+  accentColor: string
 ) {
   const s = size / 64;
   ctx.save();
@@ -209,45 +209,48 @@ function drawBrandMark(
   ctx.scale(s, s);
 
   ctx.fillStyle = bgColor;
-  fillRoundedRect(ctx, 0, 0, 64, 64, 15);
+  fillRoundedRect(ctx, 3, 3, 58, 58, 16);
 
-  ctx.fillStyle = fgColor;
-  ctx.beginPath();
-  ctx.arc(39, 17.5, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = fgColor;
+  // Outer stadium-track curve forming aerodynamic R
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 4.6;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-
-  ctx.lineWidth = 4.2;
   ctx.beginPath();
-  ctx.moveTo(23, 28.5);
-  ctx.lineTo(31.5, 23.5);
-  ctx.lineTo(39, 27.5);
-  ctx.lineTo(46, 24);
+  ctx.moveTo(18, 47);
+  ctx.lineTo(18, 25);
+  ctx.arc(30, 25, 12, Math.PI, Math.PI * 1.5, false);
+  ctx.lineTo(37, 13);
+  ctx.arc(37, 25, 12, -Math.PI / 2, Math.PI / 2, false);
+  ctx.lineTo(26, 37);
   ctx.stroke();
 
-  ctx.lineWidth = 4.4;
+  // Inner parallel running lane
+  ctx.save();
+  ctx.globalAlpha = 0.42;
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
-  ctx.moveTo(33, 25);
-  ctx.lineTo(29, 37);
-  ctx.lineTo(38, 41.5);
-  ctx.lineTo(35, 50);
+  ctx.moveTo(25.5, 47);
+  ctx.lineTo(25.5, 25);
+  ctx.arc(30, 25, 4.5, Math.PI, Math.PI * 1.5, false);
+  ctx.lineTo(36.5, 20.5);
+  ctx.arc(36.5, 25, 4.5, -Math.PI / 2, Math.PI / 2, false);
+  ctx.lineTo(31, 29.5);
   ctx.stroke();
+  ctx.restore();
 
+  // Hub core dot
+  ctx.fillStyle = accentColor;
   ctx.beginPath();
-  ctx.moveTo(29, 37);
-  ctx.lineTo(20, 46.5);
-  ctx.stroke();
+  ctx.arc(33.5, 25, 3.4, 0, Math.PI * 2);
+  ctx.fill();
 
-  ctx.globalAlpha = 0.72;
-  ctx.lineWidth = 3;
+  // Forward stride leg
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(13, 34);
-  ctx.lineTo(20, 34);
-  ctx.moveTo(11, 40);
-  ctx.lineTo(17, 40);
+  ctx.moveTo(34, 36.5);
+  ctx.lineTo(46.5, 49);
   ctx.stroke();
 
   ctx.restore();
@@ -274,16 +277,16 @@ function drawHeader(
   rightSublabel: string
 ) {
   applyShadow(ctx, palette.shadow);
-  drawBrandMark(ctx, MARGIN_X, 92, 64, palette.accent, '#FFFFFF');
+  drawBrandMark(ctx, MARGIN_X, 92, 64, '#111827', palette.accent);
 
   ctx.textBaseline = 'middle';
-  ctx.font = '800 30px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillStyle = palette.textPrimary;
-  ctx.fillText('RUNSCORE', MARGIN_X + 84, 124);
+  ctx.fillText('RUN', MARGIN_X + 84, 124);
 
-  const runscoreW = ctx.measureText('RUNSCORE ').width;
+  const runWidth = ctx.measureText('RUN').width;
   ctx.fillStyle = palette.accent;
-  ctx.fillText('BG', MARGIN_X + 84 + runscoreW, 124);
+  ctx.fillText('HUB', MARGIN_X + 84 + runWidth, 124);
 
   ctx.textAlign = 'right';
   ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
@@ -311,11 +314,11 @@ function drawFooter(ctx: CanvasRenderingContext2D, palette: Palette) {
   ctx.textBaseline = 'middle';
   ctx.font = '700 24px "JetBrains Mono", monospace';
   ctx.fillStyle = palette.textMuted;
-  ctx.fillText('runscore.bg', MARGIN_X, 1810);
+  ctx.fillText('runhub.bg', MARGIN_X, 1810);
 
   ctx.textAlign = 'right';
   ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Bulgaria Running Hub', CANVAS_WIDTH - MARGIN_X, 1810);
+  ctx.fillText('All-in-One Running Hub', CANVAS_WIDTH - MARGIN_X, 1810);
   ctx.textAlign = 'left';
 }
 

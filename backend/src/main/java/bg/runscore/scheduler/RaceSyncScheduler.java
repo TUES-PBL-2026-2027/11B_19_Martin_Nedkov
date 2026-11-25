@@ -29,8 +29,13 @@ public class RaceSyncScheduler {
         syncOrchestratorService.runDueScheduledSyncs();
     }
 
-    @Scheduled(cron = "0 0 3 * * *")
+    @Scheduled(cron = "0 0 3 * * *", zone = "Europe/Sofia")
     public void nightlyBulgarianRaceDiscovery() {
+        raceDiscoveryService.discoverAndSyncAll(12, true, "scheduled");
+    }
+
+    @Scheduled(cron = "0 15 11,12,13 * * SAT", zone = "Europe/Sofia")
+    public void saturdayPostRaceDiscovery() {
         raceDiscoveryService.discoverAndSyncAll(12, true, "scheduled");
     }
 }

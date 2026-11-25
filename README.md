@@ -1,6 +1,6 @@
-# RunScore BG
+# RunHub (`runscore-bg`)
 
-A fast, mobile-first hub for **Bulgarian running races, live checkpoint standings, unified results, athlete profiles, and shareable Story cards**.
+Your all-in-one Bulgarian running hub — **races, live checkpoint standings, official results, athlete profiles, PR verification, and shareable Story cards**.
 
 Built with **PostgreSQL 16 + Java 21 (Spring Boot 3 + raw JDBC) + React 19 (TypeScript + Tailwind CSS)** following clean **OOP**, **SOLID**, and **3NF** database design principles.
 

@@ -11,29 +11,30 @@ export function BrandLogo({ className = 'h-8 w-8' }: BrandLogoProps) {
       className={className}
       aria-hidden="true"
     >
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="#FC4C02" />
-      <circle cx="39" cy="17.5" r="4.5" fill="#FFFFFF" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#111827" />
+      {/* Outer stadium-track curve forming aerodynamic R */}
       <path
-        d="M23 28.5L31.5 23.5L39 27.5L46 24"
+        d="M18 47V25C18 18.373 23.373 13 30 13H37C43.627 13 49 18.373 49 25C49 31.627 43.627 37 37 37H26"
         stroke="#FFFFFF"
-        strokeWidth="4.2"
+        strokeWidth="4.6"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {/* Inner parallel running lane */}
       <path
-        d="M33 25L29 37L38 41.5L35 50"
+        d="M25.5 47V25C25.5 22.515 27.515 20.5 30 20.5H36.5C38.985 20.5 41 22.515 41 25C41 27.485 38.985 29.5 36.5 29.5H31"
         stroke="#FFFFFF"
-        strokeWidth="4.4"
+        strokeOpacity="0.42"
+        strokeWidth="2.8"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      <path d="M29 37L20 46.5" stroke="#FFFFFF" strokeWidth="4.4" strokeLinecap="round" />
+      {/* Hub core node + forward stride leg */}
+      <circle cx="33.5" cy="25" r="3.4" fill="#FC4C02" />
       <path
-        d="M13 34H20M11 40H17"
-        stroke="#FFFFFF"
-        strokeWidth="3"
+        d="M34 36.5L46.5 49"
+        stroke="#FC4C02"
+        strokeWidth="5"
         strokeLinecap="round"
-        opacity="0.72"
       />
     </svg>
   );

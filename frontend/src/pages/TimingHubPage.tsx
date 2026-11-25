@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Clock,
+  Lock,
   Play,
   Power,
   Radio,
@@ -11,6 +12,7 @@ import {
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type {
   ImportCsvResponse,
   LiveStanding,
@@ -28,6 +30,8 @@ const SAMPLE_CSV = `bib,name,gender,birth_year,club,category,time,status
 
 export function TimingHubPage() {
   const [searchParams] = useSearchParams();
+  const { user, openAuthModal } = useAuth();
+  const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
   const [races, setRaces] = useState<RaceSummary[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(searchParams.get('race') ?? '');
   const [raceDetail, setRaceDetail] = useState<RaceDetail | null>(null);
@@ -71,6 +75,7 @@ export function TimingHubPage() {
   };
 
   useEffect(() => {
+    if (!canManageRaces) return;
     const loadInitial = async () => {
       try {
         const list = await api.listRaces();
@@ -86,10 +91,10 @@ export function TimingHubPage() {
     };
     void loadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canManageRaces]);
 
   useEffect(() => {
-    if (tab !== 'auto') return;
+    if (!canManageRaces || tab !== 'auto') return;
     const anyEnabled = syncSources.some((s) => s.enabled);
     if (!anyEnabled) return;
 
@@ -98,10 +103,10 @@ export function TimingHubPage() {
     }, 5000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, syncSources]);
+  }, [canManageRaces, tab, syncSources]);
 
   useEffect(() => {
-    if (!selectedSlug) return;
+    if (!canManageRaces || !selectedSlug) return;
     const loadDetail = async () => {
       setError(null);
       try {
@@ -122,7 +127,7 @@ export function TimingHubPage() {
       }
     };
     void loadDetail();
-  }, [selectedSlug]);
+  }, [canManageRaces, selectedSlug]);
 
   const handleToggleSource = async (source: SyncSource) => {
     setBusy(true);
@@ -219,6 +224,41 @@ export function TimingHubPage() {
   };
 
   const selectedProvider = providers.find((p) => p.providerKey === newProviderKey);
+
+  if (!canManageRaces) {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-700">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-neutral-900">
+            Organizer Studio Access Only
+          </h1>
+          <p className="mt-1.5 text-sm text-neutral-500">
+            Live timing imports and race feed configuration are restricted to verified race organizers and RunHub administrators.
+          </p>
+          <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
+            <Link
+              to="/"
+              className="inline-flex items-center justify-center rounded-xl bg-neutral-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-neutral-800"
+            >
+              Back to Races
+            </Link>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className="inline-flex items-center justify-center rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-xs font-bold text-neutral-700 transition hover:bg-neutral-50"
+              >
+                Sign in
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

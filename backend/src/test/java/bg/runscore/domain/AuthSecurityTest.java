@@ -3,6 +3,7 @@ package bg.runscore.domain;
 import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.domain.auth.PasswordHasher;
+import bg.runscore.service.ForbiddenException;
 import bg.runscore.service.UnauthorizedException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -40,8 +41,8 @@ class AuthSecurityTest {
 
         AuthenticatedUser user = new AuthenticatedUser(
                 UUID.randomUUID(),
-                "martin@runscore.bg",
-                "Мартин Недков",
+                "runner@example.com",
+                "Elena Petrova",
                 "runner"
         );
 
@@ -65,5 +66,23 @@ class AuthSecurityTest {
         String expiredToken = expiredService.issueToken(user);
         assertThatThrownBy(() -> jwtService.verifyToken(expiredToken))
                 .isInstanceOf(UnauthorizedException.class);
+    }
+
+    @Test
+    void requireOrganizerOrAdminAllowsOnlyPrivilegedRoles() {
+        JwtTokenService jwtService = new JwtTokenService(
+                new ObjectMapper(),
+                "unit-test-secret-key-with-plenty-of-length-32plus",
+                24
+        );
+
+        String runnerToken = jwtService.issueToken(new AuthenticatedUser(UUID.randomUUID(), "a@b.bg", "Runner", "runner"));
+        String organizerToken = jwtService.issueToken(new AuthenticatedUser(UUID.randomUUID(), "o@b.bg", "Organizer", "organizer"));
+        String adminToken = jwtService.issueToken(new AuthenticatedUser(UUID.randomUUID(), "ad@b.bg", "Admin", "admin"));
+
+        assertThatThrownBy(() -> jwtService.requireOrganizerOrAdmin("Bearer " + runnerToken))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(jwtService.requireOrganizerOrAdmin("Bearer " + organizerToken).role()).isEqualTo("organizer");
+        assertThat(jwtService.requireOrganizerOrAdmin("Bearer " + adminToken).role()).isEqualTo("admin");
     }
 }

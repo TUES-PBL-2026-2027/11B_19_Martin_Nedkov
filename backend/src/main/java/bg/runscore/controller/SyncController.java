@@ -1,5 +1,6 @@
 package bg.runscore.controller;
 
+import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.dto.CreateSyncSourceRequest;
 import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncProviderDto;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -29,20 +31,25 @@ public class SyncController {
 
     private final SyncOrchestratorService syncOrchestratorService;
     private final RaceDiscoveryService raceDiscoveryService;
+    private final JwtTokenService jwtTokenService;
 
     public SyncController(
             SyncOrchestratorService syncOrchestratorService,
-            RaceDiscoveryService raceDiscoveryService
+            RaceDiscoveryService raceDiscoveryService,
+            JwtTokenService jwtTokenService
     ) {
         this.syncOrchestratorService = syncOrchestratorService;
         this.raceDiscoveryService = raceDiscoveryService;
+        this.jwtTokenService = jwtTokenService;
     }
 
     @PostMapping("/discover")
     public DiscoveryResponseDto discoverBulgarianRaces(
             @RequestParam(defaultValue = "12") int maxEvents,
-            @RequestParam(defaultValue = "true") boolean syncResults
+            @RequestParam(defaultValue = "true") boolean syncResults,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return raceDiscoveryService.discoverAndSyncAll(
                 Math.min(Math.max(maxEvents, 1), 30),
                 syncResults,
@@ -51,36 +58,56 @@ public class SyncController {
     }
 
     @GetMapping("/providers")
-    public List<SyncProviderDto> listProviders() {
+    public List<SyncProviderDto> listProviders(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.listProviders();
     }
 
     @GetMapping("/sources")
-    public List<SyncSourceDto> listSources() {
+    public List<SyncSourceDto> listSources(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.listSources();
     }
 
     @PostMapping("/sources")
     @ResponseStatus(HttpStatus.CREATED)
-    public SyncSourceDto createSource(@Valid @RequestBody CreateSyncSourceRequest request) {
+    public SyncSourceDto createSource(
+            @Valid @RequestBody CreateSyncSourceRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.createOrUpdateSource(request);
     }
 
     @PatchMapping("/sources/{id}/toggle")
     public SyncSourceDto toggleSource(
             @PathVariable UUID id,
-            @RequestBody ToggleSyncRequest request
+            @RequestBody ToggleSyncRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.toggleSource(id, request.enabled());
     }
 
     @PostMapping("/sources/{id}/run")
-    public SyncRunDto triggerManualSync(@PathVariable UUID id) {
+    public SyncRunDto triggerManualSync(
+            @PathVariable UUID id,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.triggerSync(id, "manual");
     }
 
     @GetMapping("/runs")
-    public List<SyncRunDto> listRecentRuns(@RequestParam(defaultValue = "20") int limit) {
+    public List<SyncRunDto> listRecentRuns(
+            @RequestParam(defaultValue = "20") int limit,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return syncOrchestratorService.listRecentRuns(limit);
     }
 }

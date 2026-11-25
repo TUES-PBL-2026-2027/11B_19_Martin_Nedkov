@@ -26,7 +26,7 @@ function buildFilename(payload: StoryCardPayload): string {
     .toLowerCase()
     .replace(/[^a-z0-9\u0400-\u04ff]+/gi, '-')
     .replace(/^-+|-+$/g, '');
-  return `runscore-${clean || 'story'}.png`;
+  return `runhub-${clean || 'story'}.png`;
 }
 
 export function StoryShareModal({ payload, onClose }: StoryShareModalProps) {
@@ -91,8 +91,8 @@ export function StoryShareModal({ payload, onClose }: StoryShareModalProps) {
           title:
             payload.kind === 'race_finish'
               ? `${payload.runnerName} — ${payload.raceName}`
-              : `${payload.runnerName} — RunScore BG`,
-          text: 'Check out my RunScore BG result!',
+              : `${payload.runnerName} — RunHub`,
+          text: 'Check out my RunHub result!',
         });
         return;
       } catch (err) {

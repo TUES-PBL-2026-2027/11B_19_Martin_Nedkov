@@ -47,12 +47,12 @@ export function AuthModal() {
             <BrandLogo className="h-9 w-9" />
             <div>
               <h2 className="text-lg font-extrabold text-neutral-900">
-                {mode === 'login' ? 'Sign in to RunScore BG' : 'Create your runner account'}
+                {mode === 'login' ? 'Sign in to RunHub' : 'Join RunHub'}
               </h2>
               <p className="text-xs text-neutral-500">
                 {mode === 'login'
-                  ? 'Claim your race results, log PRs, and connect Strava.'
-                  : 'Track all your Bulgarian road & trail races in one place.'}
+                  ? 'Your races, PRs, and running life — all in one hub.'
+                  : 'Track your races, verify PRs, and connect with Bulgarian runners.'}
               </p>
             </div>
           </div>
@@ -112,7 +112,7 @@ export function AuthModal() {
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Мартин Недков"
+                placeholder="e.g. Elena Petrova"
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#FC4C02]"
               />
             </div>

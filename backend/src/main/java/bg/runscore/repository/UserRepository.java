@@ -12,4 +12,6 @@ public interface UserRepository {
     Optional<UserAccount> findById(UUID id);
 
     UserAccount createUser(String email, String passwordHash, String displayName, String role);
+
+    UserAccount updateRole(UUID id, String role);
 }

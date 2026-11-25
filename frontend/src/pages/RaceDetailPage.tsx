@@ -18,6 +18,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { StatusBadge, SurfaceBadge } from '../components/StatusBadge';
 import { StoryShareModal } from '../components/StoryShareModal';
+import { useAuth } from '../context/AuthContext';
 import type { LeaderboardEntry, LiveStanding, RaceDetail } from '../types/api';
 import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
@@ -37,6 +38,8 @@ function formatGapMs(gapMs: number): string {
 
 export function RaceDetailPage() {
   const { slug = '' } = useParams();
+  const { user } = useAuth();
+  const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
   const [race, setRace] = useState<RaceDetail | null>(null);
   const [selectedDistanceId, setSelectedDistanceId] = useState<string>('');
   const [viewMode, setViewMode] = useState<'leaderboard' | 'live'>('leaderboard');
@@ -183,12 +186,14 @@ export function RaceDetailPage() {
                   Official site <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
-              <Link
-                to={`/timing?race=${race.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:border-neutral-300"
-              >
-                <Radio className="h-3.5 w-3.5 text-[#FC4C02]" /> Organizer timing
-              </Link>
+              {canManageRaces && (
+                <Link
+                  to={`/timing?race=${race.slug}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:border-neutral-300"
+                >
+                  <Radio className="h-3.5 w-3.5 text-[#FC4C02]" /> Organizer timing
+                </Link>
+              )}
             </div>
           </div>
 

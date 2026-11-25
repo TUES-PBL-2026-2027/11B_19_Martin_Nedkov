@@ -23,6 +23,7 @@ export function Navbar() {
   const isRacesActive = pathname === '/' || pathname.startsWith('/races');
   const isRunnersActive = pathname.startsWith('/runners');
   const isOrganizersActive = pathname.startsWith('/timing');
+  const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -149,10 +150,10 @@ export function Navbar() {
             <BrandLogo className="h-7 w-7 sm:h-8 sm:w-8" />
             <div className="leading-none">
               <span className="text-[16px] font-extrabold tracking-tight text-neutral-900 sm:text-[17px]">
-                RunScore
+                Run
               </span>
-              <span className="ml-1 text-[16px] font-extrabold tracking-tight text-[#FC4C02] sm:text-[17px]">
-                BG
+              <span className="text-[16px] font-extrabold tracking-tight text-[#FC4C02] sm:text-[17px]">
+                Hub
               </span>
             </div>
           </Link>
@@ -167,7 +168,7 @@ export function Navbar() {
                 if (query.trim().length >= 2) setOpenDropdown(true);
               }}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search Bulgarian races or runners..."
+              placeholder="Search races, runners, clubs..."
               className="w-full rounded-xl border border-neutral-200 bg-[#F5F6F8] py-2 pl-9 pr-8 text-sm text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#FC4C02] focus:bg-white"
             />
             {query && (
@@ -212,16 +213,18 @@ export function Navbar() {
               >
                 Runners
               </Link>
-              <Link
-                to="/timing"
-                className={`border-b-2 py-5 text-sm font-medium transition ${
-                  isOrganizersActive
-                    ? 'border-[#FC4C02] text-neutral-900'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                Organizers
-              </Link>
+              {canManageRaces && (
+                <Link
+                  to="/timing"
+                  className={`border-b-2 py-5 text-sm font-medium transition ${
+                    isOrganizersActive
+                      ? 'border-[#FC4C02] text-neutral-900'
+                      : 'border-transparent text-neutral-500 hover:text-neutral-900'
+                  }`}
+                >
+                  Studio
+                </Link>
+              )}
             </nav>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
@@ -311,7 +314,7 @@ export function Navbar() {
                   if (query.trim().length >= 2) setOpenDropdown(true);
                 }}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search Bulgarian races or runners..."
+                placeholder="Search races, runners, clubs..."
                 className="w-full rounded-xl border border-neutral-200 bg-[#F5F6F8] py-2 pl-9 pr-8 text-sm text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02] focus:bg-white"
               />
               {query && (
@@ -363,19 +366,21 @@ export function Navbar() {
           </span>
           Runners
         </Link>
-        <Link
-          to="/timing"
-          className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition ${
-            isOrganizersActive ? 'text-[#FC4C02]' : 'text-neutral-500'
-          }`}
-        >
-          <span
-            className={`rounded-full px-3 py-0.5 ${isOrganizersActive ? 'bg-[#FC4C02]/10' : ''}`}
+        {canManageRaces && (
+          <Link
+            to="/timing"
+            className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition ${
+              isOrganizersActive ? 'text-[#FC4C02]' : 'text-neutral-500'
+            }`}
           >
-            <Timer className="h-5 w-5" />
-          </span>
-          Organizers
-        </Link>
+            <span
+              className={`rounded-full px-3 py-0.5 ${isOrganizersActive ? 'bg-[#FC4C02]/10' : ''}`}
+            >
+              <Timer className="h-5 w-5" />
+            </span>
+            Studio
+          </Link>
+        )}
         {user ? (
           <Link
             to={user.claimedRunnerSlug ? `/runners/${user.claimedRunnerSlug}` : '/runners'}

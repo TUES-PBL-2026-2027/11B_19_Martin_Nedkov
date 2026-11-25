@@ -1,5 +1,6 @@
 package bg.runscore.domain.auth;
 
+import bg.runscore.service.ForbiddenException;
 import bg.runscore.service.UnauthorizedException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -117,6 +118,15 @@ public class JwtTokenService {
             throw new UnauthorizedException("Invalid Authorization header");
         }
         return verifyToken(authorizationHeader.substring(7));
+    }
+
+    public AuthenticatedUser requireOrganizerOrAdmin(String authorizationHeader) {
+        AuthenticatedUser user = requireBearer(authorizationHeader);
+        String role = user.role() == null ? "" : user.role().trim().toLowerCase();
+        if (!"admin".equals(role) && !"organizer".equals(role)) {
+            throw new ForbiddenException("Organizer or admin role required");
+        }
+        return user;
     }
 
     public Optional<AuthenticatedUser> parseOptionalBearer(String authorizationHeader) {
