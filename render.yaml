@@ -47,3 +47,5 @@ services:
         value: https://*.vercel.app,http://localhost:5173
       - key: FRONTEND_URL
         value: https://runscore-bg.vercel.app
+      - key: STRAVA_REDIRECT_URI
+        value: https://runscore-bg-api.onrender.com/api/strava/callback

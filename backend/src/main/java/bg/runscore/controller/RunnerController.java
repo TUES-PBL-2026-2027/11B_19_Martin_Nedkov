@@ -2,6 +2,7 @@ package bg.runscore.controller;
 
 import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.auth.JwtTokenService;
+import bg.runscore.dto.ClaimRunnerRequest;
 import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
 import bg.runscore.dto.PrivacyUpdateRequest;
@@ -68,10 +69,11 @@ public class RunnerController {
     @PostMapping("/{slug}/claim")
     public RunnerProfileDto claimRunner(
             @PathVariable String slug,
+            @RequestBody(required = false) ClaimRunnerRequest request,
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
-        return runnerService.claimRunner(slug, actor);
+        return runnerService.claimRunner(slug, request, actor);
     }
 
     @PutMapping("/{slug}")

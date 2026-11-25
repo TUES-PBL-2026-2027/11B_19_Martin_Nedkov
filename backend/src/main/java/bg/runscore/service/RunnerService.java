@@ -6,6 +6,7 @@ import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
+import bg.runscore.dto.ClaimRunnerRequest;
 import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
 import bg.runscore.dto.RunnerHistoryDto;
@@ -71,7 +72,7 @@ public class RunnerService {
     }
 
     @Transactional
-    public RunnerProfileDto claimRunner(String slug, AuthenticatedUser actor) {
+    public RunnerProfileDto claimRunner(String slug, ClaimRunnerRequest request, AuthenticatedUser actor) {
         Runner runner = findRunnerOrThrow(slug);
 
         if (runner.isOwnedBy(actor.userId())) {
@@ -84,11 +85,52 @@ public class RunnerService {
             throw new IllegalArgumentException("Your account is already linked to a runner profile");
         }
 
+        List<RunnerHistoryDto> history = runnerRepository.findRaceHistory(runner.getId());
+        boolean hasOfficialBibs = history.stream()
+                .anyMatch(h -> h.bibNumber() != null && !h.bibNumber().isBlank());
+
+        if (hasOfficialBibs) {
+            String proof = request != null ? request.bibOrFiveKmId() : null;
+            if (proof == null || proof.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Enter your bib number or 5kmrun ID from an official race to verify this profile"
+                );
+            }
+            if (!matchesBibOrFiveKmId(proof, history)) {
+                throw new ForbiddenException(
+                        "Verification failed — that bib number or 5kmrun ID does not match any official race on this profile."
+                );
+            }
+        }
+
         boolean claimed = runnerRepository.claimRunner(runner.getId(), actor.userId());
         if (!claimed) {
             throw new ForbiddenException("This runner profile has already been claimed");
         }
         return getRunnerProfile(slug, actor.userId());
+    }
+
+    public static boolean matchesBibOrFiveKmId(String rawInput, List<RunnerHistoryDto> history) {
+        if (rawInput == null || rawInput.isBlank() || history == null || history.isEmpty()) {
+            return false;
+        }
+        String normalizedInput = normalizeBib(rawInput);
+        if (normalizedInput.isEmpty()) {
+            return false;
+        }
+        for (RunnerHistoryDto item : history) {
+            if (item == null || item.bibNumber() == null || item.bibNumber().isBlank()) {
+                continue;
+            }
+            if (normalizedInput.equals(normalizeBib(item.bibNumber()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeBib(String value) {
+        return value.trim().replaceFirst("^#+", "").trim().toLowerCase();
     }
 
     @Transactional

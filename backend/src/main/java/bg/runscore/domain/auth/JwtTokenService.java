@@ -129,6 +129,75 @@ public class JwtTokenService {
         return user;
     }
 
+    public record StravaOAuthState(String mode, String runnerSlug, UUID userId) {
+    }
+
+    public String issueStravaState(String mode, String runnerSlug, UUID userId) {
+        try {
+            Instant now = Instant.now();
+            Instant exp = now.plus(15, ChronoUnit.MINUTES);
+
+            String headerJson = objectMapper.writeValueAsString(Map.of("alg", "HS256", "typ", "JWT"));
+            Map<String, Object> claims = new LinkedHashMap<>();
+            claims.put("purpose", "strava_oauth");
+            claims.put("mode", mode);
+            claims.put("slug", runnerSlug);
+            claims.put("sub", userId.toString());
+            claims.put("iat", now.getEpochSecond());
+            claims.put("exp", exp.getEpochSecond());
+            String payloadJson = objectMapper.writeValueAsString(claims);
+
+            String headerB64 = B64_URL_ENC.encodeToString(headerJson.getBytes(StandardCharsets.UTF_8));
+            String payloadB64 = B64_URL_ENC.encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
+            String signingInput = headerB64 + "." + payloadB64;
+            String signatureB64 = B64_URL_ENC.encodeToString(sign(signingInput));
+            return signingInput + "." + signatureB64;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to issue Strava OAuth state", ex);
+        }
+    }
+
+    public StravaOAuthState verifyStravaState(String stateToken) {
+        if (stateToken == null || stateToken.isBlank()) {
+            throw new UnauthorizedException("Missing OAuth state token");
+        }
+        String[] parts = stateToken.trim().split("\\.");
+        if (parts.length != 3) {
+            throw new UnauthorizedException("Invalid OAuth state token");
+        }
+        byte[] expectedSig = sign(parts[0] + "." + parts[1]);
+        byte[] actualSig;
+        try {
+            actualSig = B64_URL_DEC.decode(parts[2]);
+        } catch (IllegalArgumentException ex) {
+            throw new UnauthorizedException("Invalid OAuth state signature");
+        }
+        if (!MessageDigest.isEqual(expectedSig, actualSig)) {
+            throw new UnauthorizedException("Tampered OAuth state token");
+        }
+        try {
+            String payloadJson = new String(B64_URL_DEC.decode(parts[1]), StandardCharsets.UTF_8);
+            JsonNode claims = objectMapper.readTree(payloadJson);
+            if (!"strava_oauth".equals(claims.path("purpose").asText())) {
+                throw new UnauthorizedException("Invalid OAuth state purpose");
+            }
+            if (claims.path("exp").asLong(0) <= Instant.now().getEpochSecond()) {
+                throw new UnauthorizedException("Strava verification link expired — please try again");
+            }
+            String mode = claims.path("mode").asText("connect");
+            String slug = claims.path("slug").asText("");
+            UUID userId = UUID.fromString(claims.path("sub").asText());
+            if (slug.isBlank()) {
+                throw new UnauthorizedException("Invalid runner slug in OAuth state");
+            }
+            return new StravaOAuthState(mode, slug, userId);
+        } catch (UnauthorizedException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new UnauthorizedException("Malformed Strava OAuth state");
+        }
+    }
+
     public Optional<AuthenticatedUser> parseOptionalBearer(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank() || !authorizationHeader.startsWith("Bearer ")) {
             return Optional.empty();

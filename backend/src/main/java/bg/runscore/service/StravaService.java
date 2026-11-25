@@ -1,13 +1,19 @@
 package bg.runscore.service;
 
 import bg.runscore.domain.auth.AuthenticatedUser;
+import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
+import bg.runscore.domain.strava.StravaClaimMatcher;
+import bg.runscore.domain.strava.StravaClaimMatcher.StravaActivitySample;
+import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.StravaStatusDto;
 import bg.runscore.dto.StravaSyncResponse;
 import bg.runscore.repository.RunnerRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -24,17 +30,20 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Strava OAuth2 & GPS-verified PR sync service.
+ * Strava OAuth2, GPS-based profile claim verification, and GPS-verified PR sync service.
  * Only imports GPS-recorded running activities (rejects Strava manual entries)
  * and links each verified PR to its public Strava activity URL.
  */
 @Service
 public class StravaService {
+
+    private static final Logger log = LoggerFactory.getLogger(StravaService.class);
 
     private record DistanceBucket(String label, BigDecimal nominalKm, double minMeters, double maxMeters) {
     }
@@ -47,6 +56,7 @@ public class StravaService {
     );
 
     private final RunnerRepository runnerRepository;
+    private final JwtTokenService jwtTokenService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final String clientId;
@@ -56,6 +66,7 @@ public class StravaService {
 
     public StravaService(
             RunnerRepository runnerRepository,
+            JwtTokenService jwtTokenService,
             ObjectMapper objectMapper,
             @Value("${app.strava.client-id:}") String clientId,
             @Value("${app.strava.client-secret:}") String clientSecret,
@@ -63,11 +74,12 @@ public class StravaService {
             @Value("${app.frontend-url:http://localhost:5173}") String frontendUrl
     ) {
         this.runnerRepository = runnerRepository;
+        this.jwtTokenService = jwtTokenService;
         this.objectMapper = objectMapper;
         this.clientId = clientId == null ? "" : clientId.trim();
         this.clientSecret = clientSecret == null ? "" : clientSecret.trim();
         this.redirectUri = redirectUri;
-        this.frontendUrl = frontendUrl;
+        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
@@ -85,79 +97,143 @@ public class StravaService {
     }
 
     public String buildAuthorizeUrl(String runnerSlug, AuthenticatedUser actor) {
-        if (!isConfigured()) {
-            throw new IllegalStateException(
-                    "Strava OAuth is not configured yet. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET environment variables."
-            );
-        }
+        requireConfigured();
         Runner runner = runnerRepository.findBySlug(runnerSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
         if (!runner.isOwnedBy(actor.userId())) {
             throw new ForbiddenException("Only the profile owner can connect Strava to this profile");
         }
 
-        return "https://www.strava.com/oauth/authorize"
-                + "?client_id=" + encode(clientId)
-                + "&response_type=code"
-                + "&redirect_uri=" + encode(redirectUri)
-                + "&approval_prompt=auto"
-                + "&scope=read,activity:read_all"
-                + "&state=" + encode(runnerSlug);
+        String signedState = jwtTokenService.issueStravaState("connect", runnerSlug, actor.userId());
+        return buildOAuthUrl(signedState);
     }
 
-    public String handleOAuthCallback(String code, String runnerSlug) {
-        if (!isConfigured()) {
-            return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=not_configured";
-        }
+    public String buildClaimAuthorizeUrl(String runnerSlug, AuthenticatedUser actor) {
+        requireConfigured();
         Runner runner = runnerRepository.findBySlug(runnerSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
+        if (runner.isClaimed()) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+        if (runnerRepository.findByUserId(actor.userId()).isPresent()) {
+            throw new IllegalArgumentException("Your account is already linked to a runner profile");
+        }
 
-        String form = "client_id=" + encode(clientId)
-                + "&client_secret=" + encode(clientSecret)
-                + "&code=" + encode(code)
-                + "&grant_type=authorization_code";
+        String signedState = jwtTokenService.issueStravaState("claim", runnerSlug, actor.userId());
+        return buildOAuthUrl(signedState);
+    }
 
-        JsonNode tokenResponse = postForm("https://www.strava.com/oauth/token", form);
-        long athleteId = tokenResponse.path("athlete").path("id").asLong();
-        String accessToken = tokenResponse.path("access_token").asText();
-        String refreshToken = tokenResponse.path("refresh_token").asText();
-        long expiresAtEpoch = tokenResponse.path("expires_at").asLong();
+    public String handleOAuthCallback(String code, String stateToken, String error) {
+        JwtTokenService.StravaOAuthState oauthState;
+        try {
+            oauthState = jwtTokenService.verifyStravaState(stateToken);
+        } catch (Exception ex) {
+            log.warn("Invalid Strava OAuth state: {}", ex.getMessage());
+            return frontendUrl + "/runners?strava=error";
+        }
 
-        runnerRepository.saveStravaTokens(
-                runner.getId(),
-                athleteId,
-                accessToken,
-                refreshToken,
-                OffsetDateTime.ofInstant(Instant.ofEpochSecond(expiresAtEpoch), ZoneOffset.UTC)
-        );
+        String runnerSlug = oauthState.runnerSlug();
+        if (error != null && !error.isBlank()) {
+            return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=cancelled";
+        }
+        if (!isConfigured() || code == null || code.isBlank()) {
+            return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=not_configured";
+        }
 
-        syncVerifiedPrsForRunner(runner);
-        return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=connected";
+        try {
+            Runner runner = runnerRepository.findBySlug(runnerSlug)
+                    .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
+
+            String form = "client_id=" + encode(clientId)
+                    + "&client_secret=" + encode(clientSecret)
+                    + "&code=" + encode(code)
+                    + "&grant_type=authorization_code";
+
+            JsonNode tokenResponse = postForm("https://www.strava.com/oauth/token", form);
+            JsonNode athleteNode = tokenResponse.path("athlete");
+            long athleteId = athleteNode.path("id").asLong();
+            String firstName = athleteNode.path("firstname").asText("");
+            String lastName = athleteNode.path("lastname").asText("");
+            String accessToken = tokenResponse.path("access_token").asText();
+            String refreshToken = tokenResponse.path("refresh_token").asText();
+            long expiresAtEpoch = tokenResponse.path("expires_at").asLong();
+            OffsetDateTime expiresAt = OffsetDateTime.ofInstant(Instant.ofEpochSecond(expiresAtEpoch), ZoneOffset.UTC);
+
+            if ("claim".equals(oauthState.mode())) {
+                if (runner.isClaimed() || runnerRepository.findByUserId(oauthState.userId()).isPresent()) {
+                    return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=already_claimed";
+                }
+
+                JsonNode activities = fetchActivities(accessToken);
+                List<StravaActivitySample> samples = toActivitySamples(activities);
+                List<RunnerHistoryDto> history = runnerRepository.findRaceHistory(runner.getId());
+
+                boolean verified = history.isEmpty()
+                        ? StravaClaimMatcher.matchesAthleteName(firstName, lastName, runner.getNormalizedName())
+                        : StravaClaimMatcher.matchesRaceHistory(samples, history);
+
+                if (!verified) {
+                    return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=claim_mismatch";
+                }
+
+                boolean claimed = runnerRepository.claimRunner(runner.getId(), oauthState.userId());
+                if (!claimed) {
+                    return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=already_claimed";
+                }
+
+                runnerRepository.saveStravaTokens(runner.getId(), athleteId, accessToken, refreshToken, expiresAt);
+                importVerifiedPrsFromActivities(runner, activities);
+                return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=claimed";
+            }
+
+            if (!runner.isOwnedBy(oauthState.userId())) {
+                return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=error";
+            }
+
+            runnerRepository.saveStravaTokens(runner.getId(), athleteId, accessToken, refreshToken, expiresAt);
+            JsonNode activities = fetchActivities(accessToken);
+            importVerifiedPrsFromActivities(runner, activities);
+            return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=connected";
+        } catch (Exception ex) {
+            log.warn("Strava OAuth callback failed for {}: {}", runnerSlug, ex.getMessage());
+            return frontendUrl + "/runners/" + encode(runnerSlug) + "?strava=error";
+        }
     }
 
     public StravaSyncResponse syncVerifiedPrs(String runnerSlug, AuthenticatedUser actor) {
-        if (!isConfigured()) {
-            throw new IllegalStateException(
-                    "Strava OAuth is not configured. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET."
-            );
-        }
+        requireConfigured();
         Runner runner = runnerRepository.findBySlug(runnerSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Runner not found: " + runnerSlug));
         if (!runner.isOwnedBy(actor.userId())) {
             throw new ForbiddenException("Only the profile owner can sync Strava activities");
         }
 
-        return syncVerifiedPrsForRunner(runner);
-    }
-
-    private StravaSyncResponse syncVerifiedPrsForRunner(Runner runner) {
-        String runnerSlug = runner.getSlug();
-
         RunnerRepository.StravaTokenRecord tokens = runnerRepository.findStravaTokens(runner.getId())
                 .orElseThrow(() -> new IllegalStateException("Runner has not connected a Strava account yet."));
-
         String accessToken = ensureFreshAccessToken(runner, tokens);
+        JsonNode activities = fetchActivities(accessToken);
+        return importVerifiedPrsFromActivities(runner, activities);
+    }
 
+    private void requireConfigured() {
+        if (!isConfigured()) {
+            throw new IllegalStateException(
+                    "Strava OAuth is not configured yet. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET."
+            );
+        }
+    }
+
+    private String buildOAuthUrl(String signedState) {
+        return "https://www.strava.com/oauth/authorize"
+                + "?client_id=" + encode(clientId)
+                + "&response_type=code"
+                + "&redirect_uri=" + encode(redirectUri)
+                + "&approval_prompt=auto"
+                + "&scope=read,activity:read_all"
+                + "&state=" + encode(signedState);
+    }
+
+    private JsonNode fetchActivities(String accessToken) {
         HttpRequest request = HttpRequest.newBuilder(
                         URI.create("https://www.strava.com/api/v3/athlete/activities?per_page=100")
                 )
@@ -170,6 +246,31 @@ public class StravaService {
         if (!activities.isArray()) {
             throw new IllegalStateException("Unexpected Strava activities response.");
         }
+        return activities;
+    }
+
+    private List<StravaActivitySample> toActivitySamples(JsonNode activities) {
+        List<StravaActivitySample> samples = new ArrayList<>();
+        for (JsonNode act : activities) {
+            String sportType = act.path("sport_type").asText(act.path("type").asText(""));
+            boolean manual = act.path("manual").asBoolean(false);
+            double distanceMeters = act.path("distance").asDouble(0);
+            String startDateLocal = act.path("start_date_local").asText("");
+            LocalDate date = null;
+            if (startDateLocal.length() >= 10) {
+                try {
+                    date = LocalDate.parse(startDateLocal.substring(0, 10));
+                } catch (Exception ignored) {
+                    date = null;
+                }
+            }
+            samples.add(new StravaActivitySample(sportType, manual, distanceMeters, date));
+        }
+        return samples;
+    }
+
+    private StravaSyncResponse importVerifiedPrsFromActivities(Runner runner, JsonNode activities) {
+        String runnerSlug = runner.getSlug();
 
         // Keep the fastest GPS-recorded non-manual run per standard race distance
         Map<String, JsonNode> bestByBucket = new HashMap<>();

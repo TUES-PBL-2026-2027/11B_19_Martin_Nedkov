@@ -153,9 +153,10 @@ export const api = {
     return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}`);
   },
 
-  claimRunner(slug: string): Promise<RunnerProfile> {
+  claimRunner(slug: string, bibOrFiveKmId?: string): Promise<RunnerProfile> {
     return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/claim`, {
       method: 'POST',
+      body: JSON.stringify({ bibOrFiveKmId: bibOrFiveKmId?.trim() || undefined }),
     });
   },
 
@@ -206,6 +207,12 @@ export const api = {
 
   getStravaConnectUrl(slug: string): Promise<{ authorizeUrl: string }> {
     return request<{ authorizeUrl: string }>(`/api/strava/connect/${encodeURIComponent(slug)}`);
+  },
+
+  getStravaClaimUrl(slug: string): Promise<{ authorizeUrl: string }> {
+    return request<{ authorizeUrl: string }>(
+      `/api/strava/claim-connect/${encodeURIComponent(slug)}`
+    );
   },
 
   syncStrava(slug: string): Promise<StravaSyncResponse> {

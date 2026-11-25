@@ -45,12 +45,22 @@ public class StravaController {
         return Map.of("authorizeUrl", stravaService.buildAuthorizeUrl(runnerSlug, actor));
     }
 
+    @GetMapping("/claim-connect/{runnerSlug}")
+    public Map<String, String> getClaimConnectUrl(
+            @PathVariable String runnerSlug,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return Map.of("authorizeUrl", stravaService.buildClaimAuthorizeUrl(runnerSlug, actor));
+    }
+
     @GetMapping("/callback")
     public ResponseEntity<Void> handleCallback(
-            @RequestParam String code,
-            @RequestParam String state
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String state,
+            @RequestParam(required = false) String error
     ) {
-        String redirectTarget = stravaService.handleOAuthCallback(code, state);
+        String redirectTarget = stravaService.handleOAuthCallback(code, state, error);
         return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, URI.create(redirectTarget).toString())
                 .build();

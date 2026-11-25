@@ -43,21 +43,37 @@ export function RunnerProfilePage() {
   const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const stravaParam = searchParams.get('strava');
+  const [error, setError] = useState<string | null>(
+    stravaParam === 'claim_mismatch'
+      ? 'Strava verification did not match any official race date & distance on this profile. Try verifying with your bib number or 5kmrun ID instead.'
+      : stravaParam === 'already_claimed'
+        ? 'This profile is already claimed or your account is already linked to another runner.'
+        : stravaParam === 'error'
+          ? 'Strava connection failed. Please try again.'
+          : null
+  );
   const [notice, setNotice] = useState<string | null>(
-    searchParams.get('strava') === 'connected'
+    stravaParam === 'connected'
       ? 'Strava connected! Your GPS-recorded PRs have been synced and verified.'
-      : null
+      : stravaParam === 'claimed'
+        ? 'Profile verified and claimed via Strava! Your GPS-recorded PRs have been synced.'
+        : stravaParam === 'cancelled'
+          ? 'Strava authorization was cancelled.'
+          : null
   );
 
   const [showAddPr, setShowAddPr] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showClaimModal, setShowClaimModal] = useState(false);
   const [showStravaGuide, setShowStravaGuide] = useState(false);
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
-  const loadAll = async () => {
+  const loadAll = async (preserveError = false) => {
     setLoading(true);
-    setError(null);
+    if (!preserveError) {
+      setError(null);
+    }
     try {
       const [data, sStatus] = await Promise.all([
         api.getRunnerProfile(slug),
@@ -73,29 +89,20 @@ export function RunnerProfilePage() {
   };
 
   useEffect(() => {
-    void loadAll();
+    void loadAll(Boolean(stravaParam));
+    if (stravaParam === 'claimed') {
+      void refreshMe();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, user?.id]);
 
-  const handleClaimProfile = async () => {
+  const handleOpenClaim = () => {
     if (!profile) return;
     if (!user) {
       openAuthModal('login');
       return;
     }
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const claimed = await api.claimRunner(profile.slug);
-      setProfile(claimed);
-      await refreshMe();
-      setNotice('Profile claimed! You can now edit your details, add PRs, and connect Strava.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not claim profile');
-    } finally {
-      setBusy(false);
-    }
+    setShowClaimModal(true);
   };
 
   const handleTogglePrivacy = async () => {
@@ -216,19 +223,19 @@ export function RunnerProfilePage() {
       {!profile.claimed && (
         <div className="flex flex-col gap-3 rounded-2xl border border-orange-200 bg-orange-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-bold text-neutral-900">Is this your athlete profile?</p>
+            <p className="text-sm font-bold text-neutral-900">Is this your runner profile?</p>
             <p className="mt-0.5 text-xs text-neutral-600">
-              Claim this profile to edit your club and bio, add PRs, verify runs via Strava, or manage your privacy.
+              Verify with your bib number, 5kmrun ID, or Strava GPS activity to claim your results and manage your PRs.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void handleClaimProfile()}
+            onClick={handleOpenClaim}
             disabled={busy}
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
           >
             <UserCheck className="h-4 w-4" />
-            {user ? 'Claim this profile' : 'Sign in to claim'}
+            {user ? 'Verify & claim profile' : 'Sign in to claim'}
           </button>
         </div>
       )}
@@ -401,25 +408,31 @@ export function RunnerProfilePage() {
 
           {showStravaGuide && !stravaStatus?.configured && (
             <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-600">
-              <p className="font-bold text-neutral-900">Enable Live Strava OAuth:</p>
-              <ol className="mt-1.5 list-decimal space-y-1 pl-4">
-                <li>
-                  Create a free app at{' '}
-                  <a
-                    href="https://www.strava.com/settings/api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold text-[#FC4C02] underline"
-                  >
-                    strava.com/settings/api
-                  </a>{' '}
-                  with Authorization Callback Domain <code>{window.location.hostname}</code>.
-                </li>
-                <li>
-                  Set <code>STRAVA_CLIENT_ID</code> and <code>STRAVA_CLIENT_SECRET</code> in your
-                  environment before starting the backend.
-                </li>
-              </ol>
+              {user?.role === 'admin' ? (
+                <>
+                  <p className="font-bold text-neutral-900">Enable Strava OAuth (Admin Setup):</p>
+                  <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+                    <li>
+                      Create an app at{' '}
+                      <a
+                        href="https://www.strava.com/settings/api"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-[#FC4C02] underline"
+                      >
+                        strava.com/settings/api
+                      </a>{' '}
+                      with Authorization Callback Domain <code>runscore-bg-api.onrender.com</code>.
+                    </li>
+                    <li>
+                      Set <code>STRAVA_CLIENT_ID</code> and <code>STRAVA_CLIENT_SECRET</code> in your
+                      Render backend environment variables.
+                    </li>
+                  </ol>
+                </>
+              ) : (
+                <p>Strava OAuth connection is being enabled on RunHub — check back soon.</p>
+              )}
             </div>
           )}
         </div>
@@ -641,6 +654,20 @@ export function RunnerProfilePage() {
           </div>
         </div>
       </section>
+
+      {showClaimModal && (
+        <ClaimProfileModal
+          profile={profile}
+          stravaConfigured={Boolean(stravaStatus?.configured)}
+          onClose={() => setShowClaimModal(false)}
+          onClaimed={async (claimed) => {
+            setProfile(claimed);
+            setShowClaimModal(false);
+            await refreshMe();
+            setNotice('Profile verified and claimed! You can now edit your details, add PRs, and connect Strava.');
+          }}
+        />
+      )}
 
       {showAddPr && (
         <AddPrModal
@@ -1006,6 +1033,187 @@ function EditProfileModal({
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function ClaimProfileModal({
+  profile,
+  stravaConfigured,
+  onClose,
+  onClaimed,
+}: {
+  profile: RunnerProfile;
+  stravaConfigured: boolean;
+  onClose: () => void;
+  onClaimed: (claimed: RunnerProfile) => Promise<void>;
+}) {
+  const hasOfficialBibs = profile.raceHistory.some(
+    (h) => h.bibNumber !== null && h.bibNumber.trim() !== ''
+  );
+  const [method, setMethod] = useState<'bib' | 'strava'>(stravaConfigured ? 'strava' : 'bib');
+  const [bibOrId, setBibOrId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleBibSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const claimed = await api.claimRunner(profile.slug, hasOfficialBibs ? bibOrId : undefined);
+      await onClaimed(claimed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStravaClaim = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { authorizeUrl } = await api.getStravaClaimUrl(profile.slug);
+      window.location.href = authorizeUrl;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start Strava verification');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-neutral-900">Verify &amp; Claim Profile</h2>
+            <p className="mt-0.5 text-xs text-neutral-500">{profile.displayName}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Method Tabs */}
+        <div className="mt-4 grid grid-cols-2 rounded-xl bg-neutral-100 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMethod('bib');
+              setError(null);
+            }}
+            className={`rounded-lg py-1.5 text-xs font-bold transition ${
+              method === 'bib'
+                ? 'bg-white text-neutral-900 shadow-xs'
+                : 'text-neutral-500 hover:text-neutral-800'
+            }`}
+          >
+            Bib / 5kmrun ID
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMethod('strava');
+              setError(null);
+            }}
+            className={`rounded-lg py-1.5 text-xs font-bold transition ${
+              method === 'strava'
+                ? 'bg-white text-neutral-900 shadow-xs'
+                : 'text-neutral-500 hover:text-neutral-800'
+            }`}
+          >
+            Strava GPS Match
+          </button>
+        </div>
+
+        {error && (
+          <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </p>
+        )}
+
+        {method === 'bib' ? (
+          <form onSubmit={handleBibSubmit} className="mt-4 space-y-3.5">
+            {hasOfficialBibs ? (
+              <div>
+                <label className="text-xs font-semibold text-neutral-700">
+                  Race bib number or 5kmrun ID
+                </label>
+                <p className="mt-0.5 text-[11px] text-neutral-500">
+                  Enter the bib number or 5kmrun runner ID from one of your official races on this
+                  profile.
+                </p>
+                <input
+                  required
+                  value={bibOrId}
+                  onChange={(e) => setBibOrId(e.target.value)}
+                  placeholder="Bib number or 5kmrun ID"
+                  className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 font-mono-time text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
+                />
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-neutral-600">
+                No official race bibs are recorded on this profile yet. Confirm below to link it to
+                your account.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
+              >
+                {busy ? 'Verifying...' : 'Verify & claim'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <p className="text-xs leading-relaxed text-neutral-600">
+              Connect your Strava account and RunHub will automatically verify a GPS-recorded run
+              matching the date and distance of one of this runner&apos;s official races (manual
+              Strava activities are excluded). Your Strava PRs will sync automatically too.
+            </p>
+
+            {stravaConfigured ? (
+              <button
+                type="button"
+                onClick={() => void handleStravaClaim()}
+                disabled={busy}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FC4C02] py-2.5 text-sm font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {busy ? 'Redirecting to Strava...' : 'Continue with Strava'}
+              </button>
+            ) : (
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-600">
+                Strava OAuth is not active on this server yet. Use the{' '}
+                <button
+                  type="button"
+                  onClick={() => setMethod('bib')}
+                  className="font-bold text-[#FC4C02] underline"
+                >
+                  Bib / 5kmrun ID
+                </button>{' '}
+                tab to verify instantly right now.
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
