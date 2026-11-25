@@ -47,10 +47,10 @@ export function RunnersPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
+          <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Athlete Directory
           </h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <p className="mt-0.5 text-xs text-neutral-500 sm:mt-1 sm:text-sm">
             Search in Cyrillic or Latin (e.g. &ldquo;Иван&rdquo; or &ldquo;ivan&rdquo;) — race results match automatically.
           </p>
         </div>
@@ -58,7 +58,7 @@ export function RunnersPage() {
         <button
           type="button"
           onClick={handlePrimaryCta}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2.5 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300]"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2.5 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300] active:bg-[#CC3B00]"
         >
           {user?.claimedRunnerSlug ? (
             <>
@@ -109,7 +109,7 @@ export function RunnersPage() {
             <Link
               key={runner.id}
               to={`/runners/${runner.slug}`}
-              className="group flex items-center justify-between rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50"
+              className="group flex items-center justify-between rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 sm:p-4"
             >
               <div className="flex min-w-0 items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-extrabold text-neutral-700">

@@ -132,20 +132,20 @@ export function RacesPage() {
       {/* Header Row */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
+          <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Bulgarian Races
           </h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            Road, trail, and weekly 5kmrun events across Bulgaria — results, calendar, and live splits.
+          <p className="mt-0.5 text-xs text-neutral-500 sm:mt-1 sm:text-sm">
+            5kmrun, XLkmrun, Tracksport.Live, and RunBG Trail Series — results, calendar &amp; live splits.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
             onClick={() => void handleDiscoverAll()}
             disabled={discovering}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-700 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-xs font-bold text-neutral-700 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 disabled:opacity-60 sm:py-2"
           >
             <RefreshCw className={`h-3.5 w-3.5 text-[#FC4C02] ${discovering ? 'animate-spin' : ''}`} />
             {discovering ? 'Syncing...' : 'Sync latest'}
@@ -153,7 +153,7 @@ export function RacesPage() {
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#FC4C02] px-3.5 py-2 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300]"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FC4C02] px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:bg-[#E04300] active:bg-[#CC3B00] sm:py-2"
           >
             <Plus className="h-3.5 w-3.5" />
             Add race
@@ -174,14 +174,47 @@ export function RacesPage() {
         </div>
       )}
 
+      {/* Mobile Live Race Banner */}
+      {livePreview && (
+        <Link
+          to={`/races/${livePreview.race.slug}`}
+          className="flex items-center justify-between gap-3 rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-white to-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] active:bg-orange-50 lg:hidden"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <StatusBadge status="live" />
+              <span className="text-[11px] font-medium text-neutral-500">
+                {livePreview.race.city} · {livePreview.race.distances[0]?.label}
+              </span>
+            </div>
+            <div className="mt-1 truncate text-sm font-extrabold text-neutral-900">
+              {livePreview.race.name}
+            </div>
+            {livePreview.standings[0] && (
+              <div className="mt-0.5 truncate text-xs text-neutral-600">
+                Leader:{' '}
+                <span className="font-semibold text-neutral-900">
+                  {livePreview.standings[0].runnerName}
+                </span>{' '}
+                ·{' '}
+                <span className="font-mono-time">{livePreview.standings[0].elapsedFormatted}</span>
+              </div>
+            )}
+          </div>
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neutral-900 text-white">
+            <Radio className="h-4 w-4 text-[#FC4C02]" />
+          </span>
+        </Link>
+      )}
+
       {/* 2-Column Editorial Layout */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Main Column */}
         <div className="space-y-4 lg:col-span-8">
           {/* Status Tabs + Search & Filters Card */}
           <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-            <div className="flex flex-col gap-3 border-b border-neutral-200 px-4 pt-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-5">
+            <div className="flex flex-col gap-2.5 border-b border-neutral-200 px-3.5 pt-2 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+              <div className="no-scrollbar flex flex-nowrap items-center gap-4 overflow-x-auto sm:gap-5">
                 {STATUS_TABS.map((tab) => {
                   const count =
                     tab.key === ''
@@ -193,7 +226,7 @@ export function RacesPage() {
                       key={tab.key}
                       type="button"
                       onClick={() => setStatusFilter(tab.key)}
-                      className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 pt-1.5 text-sm font-bold transition ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-1.5 text-sm font-bold transition ${
                         active
                           ? 'border-[#FC4C02] text-neutral-900'
                           : 'border-transparent text-neutral-500 hover:text-neutral-800'
@@ -211,27 +244,27 @@ export function RacesPage() {
                 })}
               </div>
 
-              <div className="relative pb-2 sm:w-56 sm:pb-1.5">
+              <div className="relative pb-2.5 sm:w-56 sm:pb-1.5">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Filter by race or city..."
-                  className="w-full rounded-lg border border-neutral-200 bg-[#F5F6F8] py-1.5 pl-8 pr-3 text-xs text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02] focus:bg-white"
+                  className="w-full rounded-xl border border-neutral-200 bg-[#F5F6F8] py-2 pl-8 pr-3 text-xs text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02] focus:bg-white sm:rounded-lg sm:py-1.5"
                 />
               </div>
             </div>
 
             {/* City & Surface Quick Filter Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-50/70 px-4 py-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-col gap-2 bg-neutral-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
                 {CITY_PILLS.map((city) => (
                   <button
                     key={city}
                     type="button"
                     onClick={() => setCityFilter(city)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                       cityFilter === city
                         ? 'bg-neutral-900 text-white'
                         : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
@@ -242,13 +275,13 @@ export function RacesPage() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-1 rounded-lg bg-neutral-200/60 p-0.5">
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-neutral-200/60 p-0.5 sm:flex sm:shrink-0 sm:items-center">
                 {SURFACE_FILTERS.map((sf) => (
                   <button
                     key={sf.key}
                     type="button"
                     onClick={() => setSurfaceFilter(sf.key)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`rounded-md px-2.5 py-1 text-center text-xs font-semibold transition ${
                       surfaceFilter === sf.key
                         ? 'bg-white text-neutral-900 shadow-xs'
                         : 'text-neutral-600 hover:text-neutral-900'
@@ -425,9 +458,14 @@ export function RacesPage() {
 function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
   return (
     <section className="space-y-2">
-      <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
-        {title}
-      </h2>
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+          {title}
+        </h2>
+        <span className="font-mono-time text-[11px] font-semibold text-neutral-400">
+          {races.length}
+        </span>
+      </div>
       <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         {races.map((race) => {
           const { day, month } = formatCompactDate(race.startDate);
@@ -442,12 +480,12 @@ function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
             <Link
               key={race.id}
               to={`/races/${race.slug}`}
-              className="group relative flex items-center justify-between gap-3 px-4 py-3.5 pl-5 transition hover:bg-neutral-50"
+              className="group relative flex items-center justify-between gap-2.5 px-3.5 py-3.5 pl-4 transition hover:bg-neutral-50 active:bg-neutral-100 sm:gap-3 sm:px-4 sm:pl-5"
             >
               <span className={`absolute inset-y-2.5 left-1.5 w-1 rounded-full ${barColor}`} />
 
-              <div className="flex min-w-0 items-center gap-4">
-                <div className="w-12 shrink-0 text-center">
+              <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                <div className="w-11 shrink-0 rounded-xl border border-neutral-100 bg-neutral-50 py-1.5 text-center sm:w-12 sm:border-transparent sm:bg-transparent sm:py-0">
                   <div className="font-mono-time text-sm font-extrabold leading-none text-neutral-900">
                     {day}
                   </div>
@@ -457,19 +495,22 @@ function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
                 </div>
 
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-bold text-neutral-900 transition group-hover:text-[#FC4C02]">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2">
+                    <span className="line-clamp-2 text-sm font-bold leading-snug text-neutral-900 transition group-hover:text-[#FC4C02]">
                       {race.name}
                     </span>
                     {race.status === 'live' && <StatusBadge status="live" />}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-neutral-500">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500">
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="h-3 w-3 text-neutral-400" />
                       {race.city}
                     </span>
                     <span>·</span>
                     <span>{race.surfaceBadge}</span>
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono-time text-[11px] font-semibold text-neutral-700 sm:hidden">
+                      {formatDistancesSummary(race)}
+                    </span>
                     {race.organizerName && (
                       <>
                         <span className="hidden sm:inline">·</span>
@@ -480,8 +521,8 @@ function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-3">
-                <span className="rounded-lg bg-neutral-100 px-2.5 py-1 font-mono-time text-xs font-semibold text-neutral-700">
+              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                <span className="hidden rounded-lg bg-neutral-100 px-2.5 py-1 font-mono-time text-xs font-semibold text-neutral-700 sm:inline-block">
                   {formatDistancesSummary(race)}
                 </span>
                 <ChevronRight className="h-4 w-4 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-neutral-600" />

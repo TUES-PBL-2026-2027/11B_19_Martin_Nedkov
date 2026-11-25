@@ -12,10 +12,10 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="min-h-screen bg-[#F5F6F8] pb-20 text-neutral-900 sm:pb-12">
+        <div className="min-h-screen bg-[#F5F6F8] pb-24 text-neutral-900 sm:pb-12">
           <Navbar />
           <AuthModal />
-          <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
+          <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-4 sm:py-7">
             <Routes>
               <Route path="/" element={<RacesPage />} />
               <Route path="/races/:slug" element={<RaceDetailPage />} />

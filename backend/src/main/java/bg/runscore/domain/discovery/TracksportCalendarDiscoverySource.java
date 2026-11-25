@@ -38,13 +38,14 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     private static final Logger log = LoggerFactory.getLogger(TracksportCalendarDiscoverySource.class);
 
     private static final Pattern CARD_PATTERN = Pattern.compile(
-            "<a\\s+href=\"(https://tracksport\\.live/e/[^\"]+)\"\\s+class=\"event-card\">(.*?)</a>",
+            "<a\\s+href=\"(https://tracksport\\.live/[er]/[^\"]+)\"\\s+class=\"event-card\">(.*?)</a>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
     private static final Pattern DATE_PATTERN = Pattern.compile(
             "class=\"event-date\"[^>]*>.*?<span[^>]*>(.*?)</span>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
+    private static final Pattern SINGLE_DATE_PATTERN = Pattern.compile("\\b(\\d{1,2}\\s+[A-Za-z]{3}\\s+\\d{4})\\b");
     private static final Pattern TITLE_PATTERN = Pattern.compile(
             "<h3\\s+class=\"event-title\"[^>]*>(.*?)</h3>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
@@ -61,7 +62,11 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             "class=\"route-badge-mini\"[^>]*>(.*?)</span>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
-    private static final Pattern KM_NUMBER = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*km", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ROUTE_LINK_PATTERN = Pattern.compile(
+            "href=\"(https://tracksport\\.live/r/[^\"]+/route/([^\"]+))\"",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern KM_NUMBER = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*k(?:m)?\\b", Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter EN_DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
     private final HttpClient httpClient;
@@ -80,7 +85,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public String getDisplayName() {
-        return "Tracksport.Live Upcoming Bulgarian Calendar";
+        return "Tracksport.Live Bulgarian Races & Results";
     }
 
     @Override
@@ -88,14 +93,37 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
         YearMonth current = YearMonth.now();
 
-        // Scan current month + next 6 months of Bulgarian events
-        for (int offset = 0; offset <= 6 && bySlug.size() < maxEvents; offset++) {
+        // 1. Scan past 2 months first for completed /r/ races with real official results
+        int completedCount = 0;
+        for (int offset = -2; offset <= -1 && completedCount < 5 && bySlug.size() < maxEvents; offset++) {
             YearMonth ym = current.plusMonths(offset);
             String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
             String html = fetchHtml(url);
             if (html == null) continue;
 
             for (DiscoveredRace race : parseCalendarPage(html)) {
+                if (race.status() == RaceStatus.COMPLETED && race.websiteUrl().contains("/r/")) {
+                    DiscoveredRace withRoutes = enrichWithResultRoutes(race);
+                    if (bySlug.putIfAbsent(withRoutes.slug(), withRoutes) == null) {
+                        completedCount++;
+                    }
+                }
+                if (completedCount >= 5 || bySlug.size() >= maxEvents) break;
+            }
+        }
+
+        // 2. Scan current + next 4 months for upcoming Bulgarian events
+        for (int offset = 0; offset <= 4 && bySlug.size() < maxEvents; offset++) {
+            YearMonth ym = current.plusMonths(offset);
+            String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
+            String html = fetchHtml(url);
+            if (html == null) continue;
+
+            for (DiscoveredRace race : parseCalendarPage(html)) {
+                if (race.status() == RaceStatus.COMPLETED && race.websiteUrl().contains("/r/") && completedCount < 5) {
+                    race = enrichWithResultRoutes(race);
+                    completedCount++;
+                }
                 bySlug.putIfAbsent(race.slug(), race);
                 if (bySlug.size() >= maxEvents) break;
             }
@@ -113,7 +141,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             String body = cardMatcher.group(2);
 
             String title = clean(extractGroup(body, TITLE_PATTERN));
-            if (title.isBlank()) continue;
+            if (title.isBlank() || !isRunningEvent(title)) continue;
 
             String rawDate = clean(extractGroup(body, DATE_PATTERN));
             OffsetDateTime startDate = parseDate(rawDate);
@@ -123,7 +151,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             String location = clean(extractGroup(body, LOCATION_PATTERN));
             String city = extractCity(location);
             RaceSurface surface = detectSurface(title + " " + organizer);
-            RaceStatus status = startDate.toLocalDate().isBefore(LocalDate.now())
+            RaceStatus status = (eventUrl.contains("/r/") || startDate.toLocalDate().isBefore(LocalDate.now()))
                     ? RaceStatus.COMPLETED
                     : RaceStatus.UPCOMING;
 
@@ -153,6 +181,68 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             ));
         }
         return races;
+    }
+
+    private DiscoveredRace enrichWithResultRoutes(DiscoveredRace race) {
+        String eventResultsHtml = fetchHtml(race.websiteUrl());
+        if (eventResultsHtml == null) {
+            return race;
+        }
+
+        Map<String, DiscoveredRace.DiscoveredDistance> routeDistances = new LinkedHashMap<>();
+        Matcher rm = ROUTE_LINK_PATTERN.matcher(eventResultsHtml);
+        while (rm.find() && routeDistances.size() < 4) {
+            String routeUrl = rm.group(1).trim();
+            String routeSlug = rm.group(2).toLowerCase();
+            if (routeSlug.contains("bike") || routeSlug.contains("e-bike") || routeSlug.contains("mtb")
+                    || routeSlug.contains("cycling") || routeSlug.contains("duatlon") || routeSlug.contains("swim")) {
+                continue;
+            }
+            Matcher kmMatcher = KM_NUMBER.matcher(routeSlug.replace('-', ' '));
+            BigDecimal km = kmMatcher.find()
+                    ? new BigDecimal(kmMatcher.group(1).replace(',', '.'))
+                    : (race.distances().isEmpty() ? new BigDecimal("10.00") : race.distances().get(0).distanceKm());
+            if (km.compareTo(BigDecimal.ZERO) <= 0) continue;
+
+            String label = km.stripTrailingZeros().toPlainString() + " km";
+            int estimatedElev = race.surface() == RaceSurface.TRAIL
+                    ? (int) Math.round(km.doubleValue() * 35)
+                    : (int) Math.round(km.doubleValue() * 6);
+            routeDistances.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(
+                    label, km, estimatedElev, "tracksport-live", routeUrl
+            ));
+        }
+
+        if (routeDistances.isEmpty()) {
+            return race;
+        }
+        return new DiscoveredRace(
+                race.slug(),
+                race.name(),
+                race.city(),
+                race.region(),
+                race.startDate(),
+                race.surface(),
+                RaceStatus.COMPLETED,
+                race.organizerName(),
+                race.websiteUrl(),
+                race.registrationUrl(),
+                race.timingSourceUrl(),
+                new ArrayList<>(routeDistances.values())
+        );
+    }
+
+    private boolean isRunningEvent(String title) {
+        String lower = title.toLowerCase();
+        boolean looksLikeOtherSport = lower.contains("колоезд") || lower.contains("вело")
+                || lower.contains("mtb") || lower.contains("cycling") || lower.contains("bike")
+                || lower.contains("плув") || lower.contains("фитнес") || lower.contains("triathlon");
+        if (!looksLikeOtherSport) {
+            return true;
+        }
+        return lower.contains("run") || lower.contains("бягане") || lower.contains("маратон")
+                || lower.contains("marathon") || lower.contains("trail") || lower.contains("трейл")
+                || lower.contains("крос") || lower.contains("ultra") || lower.contains("ултра");
     }
 
     private List<DiscoveredRace.DiscoveredDistance> parseDistances(String cardBody, RaceSurface surface) {
@@ -193,7 +283,9 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     private OffsetDateTime parseDate(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {
-            LocalDate date = LocalDate.parse(raw.trim(), EN_DATE);
+            Matcher dm = SINGLE_DATE_PATTERN.matcher(raw.trim());
+            if (!dm.find()) return null;
+            LocalDate date = LocalDate.parse(dm.group(1), EN_DATE);
             return OffsetDateTime.of(date, LocalTime.of(9, 0), ZoneOffset.ofHours(2));
         } catch (Exception ex) {
             return null;

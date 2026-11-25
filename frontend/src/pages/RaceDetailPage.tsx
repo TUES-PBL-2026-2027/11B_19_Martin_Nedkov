@@ -162,8 +162,8 @@ export function RaceDetailPage() {
 
       {/* Race Summary Header */}
       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-        <div className="p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={race.status} />
               <SurfaceBadge surface={race.surface} label={race.surfaceBadge} />
@@ -178,25 +178,25 @@ export function RaceDetailPage() {
                   href={race.registrationUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
                 >
                   Official site <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
               <Link
                 to={`/timing?race=${race.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:border-neutral-300"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:border-neutral-300"
               >
                 <Radio className="h-3.5 w-3.5 text-[#FC4C02]" /> Organizer timing
               </Link>
             </div>
           </div>
 
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">
+          <h1 className="mt-3 text-xl font-extrabold tracking-tight text-neutral-900 sm:text-3xl">
             {race.name}
           </h1>
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-neutral-500">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-neutral-500 sm:gap-x-5 sm:text-sm">
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="h-4 w-4 text-neutral-400" />
               {race.city}
@@ -222,7 +222,7 @@ export function RaceDetailPage() {
 
         {/* Underline Distance Tabs */}
         {race.distances.length > 0 && (
-          <div className="flex flex-wrap gap-6 border-t border-neutral-200 bg-neutral-50/70 px-6">
+          <div className="no-scrollbar flex flex-nowrap gap-5 overflow-x-auto border-t border-neutral-200 bg-neutral-50/70 px-4 sm:gap-6 sm:px-6">
             {race.distances.map((dist) => {
               const active = selectedDistanceId === dist.id;
               return (
@@ -230,7 +230,7 @@ export function RaceDetailPage() {
                   key={dist.id}
                   type="button"
                   onClick={() => setSelectedDistanceId(dist.id)}
-                  className={`border-b-2 py-3 text-xs font-extrabold uppercase tracking-wide transition ${
+                  className={`shrink-0 border-b-2 py-3 text-xs font-extrabold uppercase tracking-wide transition ${
                     active
                       ? 'border-[#FC4C02] text-neutral-900'
                       : 'border-transparent text-neutral-500 hover:text-neutral-800'
@@ -245,12 +245,12 @@ export function RaceDetailPage() {
       </div>
 
       {/* Mode Switch + Search / Gender Filter */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex rounded-xl border border-neutral-200 bg-white p-1 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 rounded-xl border border-neutral-200 bg-white p-1 shadow-[0_1px_2px_rgba(0,0,0,0.03)] sm:inline-flex">
           <button
             type="button"
             onClick={() => setViewMode('live')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition sm:px-3.5 sm:py-1.5 ${
               viewMode === 'live'
                 ? 'bg-neutral-900 text-white'
                 : 'text-neutral-500 hover:text-neutral-900'
@@ -262,7 +262,7 @@ export function RaceDetailPage() {
           <button
             type="button"
             onClick={() => setViewMode('leaderboard')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition sm:px-3.5 sm:py-1.5 ${
               viewMode === 'leaderboard'
                 ? 'bg-neutral-900 text-white'
                 : 'text-neutral-500 hover:text-neutral-900'
@@ -274,30 +274,32 @@ export function RaceDetailPage() {
         </div>
 
         {viewMode === 'leaderboard' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Find runner, bib, club..."
-                className="w-56 rounded-xl border border-neutral-200 bg-white py-1.5 pl-8 pr-3 text-xs text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02]"
+                className="w-full rounded-xl border border-neutral-200 bg-white py-2 pl-8 pr-3 text-xs text-neutral-900 placeholder-neutral-400 outline-none focus:border-[#FC4C02] sm:py-1.5"
               />
             </div>
-            {['', 'M', 'F'].map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGenderFilter(g)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  genderFilter === g
-                    ? 'bg-neutral-900 text-white'
-                    : 'border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900'
-                }`}
-              >
-                {g === '' ? 'All' : g === 'M' ? 'Men' : 'Women'}
-              </button>
-            ))}
+            <div className="grid grid-cols-3 gap-1.5 sm:flex">
+              {['', 'M', 'F'].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGenderFilter(g)}
+                  className={`rounded-xl px-3 py-2 text-xs font-bold transition sm:rounded-lg sm:py-1.5 ${
+                    genderFilter === g
+                      ? 'bg-neutral-900 text-white'
+                      : 'border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  {g === '' ? 'All' : g === 'M' ? 'Men' : 'Women'}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -354,7 +356,67 @@ export function RaceDetailPage() {
             </div>
           )}
 
-          <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          {/* Mobile Live Standings Cards */}
+          <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:hidden">
+            {liveStandings.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-neutral-500">
+                No live splits recorded yet for this distance.
+              </div>
+            ) : (
+              liveStandings.map((row) => {
+                const pct = Math.min(
+                  100,
+                  Math.round((row.lastCheckpointKm / totalDistanceKm) * 100)
+                );
+                return (
+                  <div key={`${row.bibNumber}-${row.liveRank}-m`} className="space-y-2 p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="font-mono-time text-sm font-extrabold text-[#FC4C02]">
+                          {row.liveRank}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-neutral-900">
+                            {row.runnerName}
+                          </div>
+                          <div className="text-[11px] text-neutral-500">
+                            #{row.bibNumber} · {row.gender}
+                            {row.club ? ` · ${row.club}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                          {row.elapsedFormatted}
+                        </div>
+                        <div className="font-mono-time text-[11px] text-neutral-500">
+                          {row.currentPacePerKm ? `${row.currentPacePerKm} /km` : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] text-neutral-500">
+                        <span className="font-semibold text-neutral-800">
+                          {row.lastCheckpointName}
+                        </span>
+                        <span className="font-mono-time">
+                          {row.lastCheckpointKm} km ({pct}%)
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
+                        <div
+                          className="h-full rounded-full bg-[#FC4C02]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
@@ -479,7 +541,93 @@ export function RaceDetailPage() {
           )}
 
           <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-            <div className="overflow-x-auto">
+            {/* Mobile Official Results Cards (Zero Horizontal Scroll) */}
+            <div className="divide-y divide-neutral-100 sm:hidden">
+              {pagedLeaderboard.length === 0 ? (
+                <div className="px-4 py-10 text-center text-sm text-neutral-500">
+                  No official results recorded for this distance yet.
+                </div>
+              ) : (
+                pagedLeaderboard.map((row) => (
+                  <div
+                    key={`${row.resultId}-m`}
+                    className="flex items-center justify-between gap-2.5 px-3.5 py-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono-time text-xs font-extrabold ${
+                          row.overallRank === 1
+                            ? 'bg-amber-100 text-[#B45309]'
+                            : row.overallRank !== null && row.overallRank <= 3
+                              ? 'bg-neutral-200 text-neutral-900'
+                              : 'bg-neutral-100 text-neutral-500'
+                        }`}
+                      >
+                        {row.overallRank ?? row.status.toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          to={`/runners/${row.runnerSlug}`}
+                          className="block truncate text-sm font-bold text-neutral-900 active:text-[#FC4C02]"
+                        >
+                          {row.runnerName}
+                        </Link>
+                        <div className="truncate text-[11px] text-neutral-500">
+                          {row.bibNumber ? `#${row.bibNumber} · ` : ''}
+                          {row.category ?? row.gender}
+                          {row.club ? ` · ${row.club}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="text-right">
+                        <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                          {row.finishTimeFormatted ?? '—'}
+                        </div>
+                        <div className="font-mono-time text-[11px] text-neutral-500">
+                          {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
+                          {row.finishTimeMs !== null &&
+                          leaderTimeMs !== null &&
+                          row.finishTimeMs > leaderTimeMs
+                            ? ` · ${formatGapMs(row.finishTimeMs - leaderTimeMs)}`
+                            : ''}
+                        </div>
+                      </div>
+                      {row.finishTimeFormatted && (
+                        <button
+                          type="button"
+                          aria-label="Share story card"
+                          onClick={() =>
+                            setSharePayload({
+                              kind: 'race_finish',
+                              raceName: race.name,
+                              city: race.city,
+                              dateIso: race.startDate,
+                              distanceLabel: row.distanceLabel,
+                              runnerName: row.runnerName,
+                              club: row.club,
+                              finishTimeFormatted: row.finishTimeFormatted!,
+                              pacePerKm: row.pacePerKm,
+                              overallRank: row.overallRank,
+                              genderRank: row.genderRank,
+                              gender: row.gender,
+                              category: row.category,
+                              shareUrl: `${window.location.origin}/races/${race.slug}`,
+                            })
+                          }
+                          className="flex h-9 w-9 items-center justify-center rounded-xl text-neutral-400 active:bg-neutral-100 active:text-[#FC4C02]"
+                        >
+                          <Share2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full text-left text-sm">
                 <thead className="sticky top-0 border-b border-neutral-200 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                   <tr>
