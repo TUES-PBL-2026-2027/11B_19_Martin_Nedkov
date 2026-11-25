@@ -5,6 +5,7 @@ import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
+import bg.runscore.domain.ranking.PerformanceIndexCalculator;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
 import bg.runscore.dto.ClaimRunnerRequest;
 import bg.runscore.dto.CreatePersonalRecordRequest;
@@ -167,6 +168,33 @@ public class RunnerService {
 
         List<RunnerHistoryDto> history = runnerRepository.findRaceHistory(runner.getId());
 
+        Double bestPct = null;
+        if (!runner.isHidden()) {
+            for (RunnerHistoryDto item : history) {
+                if (!"finished".equalsIgnoreCase(item.status())
+                        || item.finishTimeFormatted() == null
+                        || item.distanceKm() == null) {
+                    continue;
+                }
+                try {
+                    long ms = RaceTime.parse(item.finishTimeFormatted()).toMillis();
+                    double pct = PerformanceIndexCalculator.computePerformancePct(
+                            runner.getGender(),
+                            item.distanceKm().doubleValue(),
+                            0,
+                            ms
+                    );
+                    if (bestPct == null || pct > bestPct) {
+                        bestPct = pct;
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // skip unparseable time
+                }
+            }
+        }
+        Integer indexPoints = bestPct != null ? PerformanceIndexCalculator.toIndexPoints(bestPct) : null;
+        String tier = bestPct != null ? PerformanceIndexCalculator.tierLabel(bestPct) : null;
+
         return new RunnerProfileDto(
                 runner.getId(),
                 runner.getSlug(),
@@ -181,6 +209,9 @@ public class RunnerService {
                 ownedByCurrentUser,
                 runner.isStravaConnected(),
                 runner.isHidden() ? null : runner.getStravaAthleteId(),
+                bestPct,
+                indexPoints,
+                tier,
                 allPbs,
                 history
         );

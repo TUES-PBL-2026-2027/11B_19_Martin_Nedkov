@@ -8,6 +8,7 @@ import type {
   LiveStanding,
   RaceDetail,
   RaceSummary,
+  RankingEntry,
   RunnerProfile,
   RunnerSummary,
   StravaStatus,
@@ -89,6 +90,23 @@ export const api = {
 
   me(): Promise<AuthUser> {
     return request<AuthUser>('/api/auth/me');
+  },
+
+  getRankings(params?: {
+    gender?: string;
+    discipline?: string;
+    equivDistance?: string;
+    q?: string;
+    limit?: number;
+  }): Promise<RankingEntry[]> {
+    const search = new URLSearchParams();
+    if (params?.gender) search.set('gender', params.gender);
+    if (params?.discipline) search.set('discipline', params.discipline);
+    if (params?.equivDistance) search.set('equivDistance', params.equivDistance);
+    if (params?.q) search.set('q', params.q);
+    if (params?.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return request<RankingEntry[]>(`/api/rankings${qs ? `?${qs}` : ''}`);
   },
 
   listRaces(params?: { status?: string; surface?: string; q?: string }): Promise<RaceSummary[]> {

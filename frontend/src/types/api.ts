@@ -118,8 +118,36 @@ export interface RunnerProfile extends RunnerSummary {
   ownedByCurrentUser: boolean;
   stravaConnected: boolean;
   stravaAthleteId: number | null;
+  performanceIndexPct: number | null;
+  performanceIndexPoints: number | null;
+  performanceTier: string | null;
   personalBests: RunnerPb[];
   raceHistory: RunnerHistory[];
+}
+
+export interface RankingEntry {
+  rank: number;
+  runnerSlug: string;
+  runnerName: string;
+  gender: string;
+  club: string | null;
+  city: string | null;
+  bestRaceSlug: string;
+  bestRaceName: string;
+  bestRaceDate: string;
+  distanceLabel: string;
+  distanceKm: number;
+  elevationGainM: number;
+  surface: string;
+  finishTimeFormatted: string;
+  pacePerKm: string | null;
+  performancePct: number;
+  indexPoints: number;
+  tier: string;
+  oppositeGenderEquivFormatted: string;
+  targetDistanceLabel: string;
+  targetDistanceEquivFormatted: string;
+  racesLast3Years: number;
 }
 
 export interface AuthUser {

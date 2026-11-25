@@ -342,10 +342,32 @@ export function RunnerProfilePage() {
         </div>
 
         {/* Summary Metrics */}
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-neutral-100 pt-4 sm:mt-5 sm:gap-3">
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-neutral-100 pt-4 sm:mt-5 sm:grid-cols-4 sm:gap-3">
+          <div className="rounded-xl bg-orange-50/70 p-2.5 ring-1 ring-orange-200/70 sm:p-3.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#FC4C02] sm:text-[11px]">
+              RunHub Index
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
+                {profile.performanceIndexPct !== null
+                  ? `${profile.performanceIndexPct.toFixed(1)}%`
+                  : '—'}
+              </span>
+              {profile.performanceIndexPoints !== null && (
+                <span className="font-mono-time text-xs font-bold text-[#FC4C02]">
+                  {profile.performanceIndexPoints} pts
+                </span>
+              )}
+            </div>
+            {profile.performanceTier && (
+              <div className="mt-0.5 text-[11px] font-semibold text-neutral-600">
+                {profile.performanceTier}
+              </div>
+            )}
+          </div>
           <div className="rounded-xl bg-[#F5F6F8] p-2.5 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 sm:text-[11px]">
-              Races
+              Races (3y)
             </div>
             <div className="mt-1 font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
               {finishedRaces.length}
@@ -353,7 +375,7 @@ export function RunnerProfilePage() {
           </div>
           <div className="rounded-xl bg-[#F5F6F8] p-2.5 sm:p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 sm:text-[11px]">
-              Distance
+              Distance (3y)
             </div>
             <div className="mt-1 font-mono-time text-lg font-extrabold text-neutral-900 sm:text-2xl">
               {totalKmRaced.toFixed(1)}{' '}
@@ -371,8 +393,8 @@ export function RunnerProfilePage() {
         </div>
       </div>
 
-      {/* Owner-only Strava Verification Card */}
-      {isOwner && (
+      {/* Owner-only Strava Verification Card (hidden when Strava OAuth is not active on server) */}
+      {isOwner && (stravaStatus?.configured || user?.role === 'admin') && (
         <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -479,7 +501,7 @@ export function RunnerProfilePage() {
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-base font-extrabold text-neutral-900">
           <Trophy className="h-5 w-5 text-[#FC4C02]" />
-          Official Race History ({profile.raceHistory.length})
+          Races — Last 3 Years ({profile.raceHistory.length})
         </h2>
         <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           {/* Mobile History Cards */}
@@ -1100,37 +1122,39 @@ function ClaimProfileModal({
           </button>
         </div>
 
-        {/* Method Tabs */}
-        <div className="mt-4 grid grid-cols-2 rounded-xl bg-neutral-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMethod('bib');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 text-xs font-bold transition ${
-              method === 'bib'
-                ? 'bg-white text-neutral-900 shadow-xs'
-                : 'text-neutral-500 hover:text-neutral-800'
-            }`}
-          >
-            Bib / 5kmrun ID
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMethod('strava');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 text-xs font-bold transition ${
-              method === 'strava'
-                ? 'bg-white text-neutral-900 shadow-xs'
-                : 'text-neutral-500 hover:text-neutral-800'
-            }`}
-          >
-            Strava GPS Match
-          </button>
-        </div>
+        {/* Method Tabs (show Strava tab only when configured on server) */}
+        {stravaConfigured && (
+          <div className="mt-4 grid grid-cols-2 rounded-xl bg-neutral-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('bib');
+                setError(null);
+              }}
+              className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                method === 'bib'
+                  ? 'bg-white text-neutral-900 shadow-xs'
+                  : 'text-neutral-500 hover:text-neutral-800'
+              }`}
+            >
+              Race Bib / Runner ID
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('strava');
+                setError(null);
+              }}
+              className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                method === 'strava'
+                  ? 'bg-white text-neutral-900 shadow-xs'
+                  : 'text-neutral-500 hover:text-neutral-800'
+              }`}
+            >
+              Strava GPS Match
+            </button>
+          </div>
+        )}
 
         {error && (
           <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">

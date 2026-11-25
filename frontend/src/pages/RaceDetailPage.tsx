@@ -157,7 +157,7 @@ export function RaceDetailPage() {
   return (
     <div className="space-y-5">
       <Link
-        to="/"
+        to="/races"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> All Bulgarian races
