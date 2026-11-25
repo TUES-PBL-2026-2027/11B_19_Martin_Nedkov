@@ -34,28 +34,43 @@ All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `sync_sources` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `poll_interval_seconds >= 5`; `UNIQUE (race_distance_id, provider_key)` |
 | `sync_runs` | `PK (id)`, `FK sync_source_id → sync_sources(id) ON DELETE CASCADE` | `trigger_type IN ('scheduled', 'manual')`; `status IN ('success', 'failed', 'skipped')` |
 
+### Relational Key & Cardinality Map
+
+- **1 : 1 (Optional Ownership):** `users (1) ↔ (0..1) runners` via `UNIQUE FK runners.user_id` — unifies race timing imports (`runners`) with optional claimed accounts (`users`).
+- **1 : N (Parent → Children):** `races → race_distances`, `race_distances → checkpoints`, `race_distances → sync_sources`, `sync_sources → sync_runs`, `runners → personal_records`.
+- **N : M (Junction Tables with Attributes):**
+  - `race_distances ↔ runners` resolved through `results` (`UNIQUE (race_distance_id, runner_id)` + `bib_number`, `status`, `finish_time_ms`, `category`).
+  - `results ↔ checkpoints` resolved through `split_events` (`UNIQUE (result_id, checkpoint_id)` + `elapsed_ms`, `recorded_at`).
+- **Purposeful Referential Actions:**
+  - `ON DELETE CASCADE`: Deleting an event/distance removes its child distances, checkpoints, splits, and sync logs automatically.
+  - `ON DELETE RESTRICT`: Prevents deleting a `runners` profile if official race `results` still reference it (preserves historical race integrity; GDPR uses soft-hiding via `is_hidden`).
+  - `ON DELETE SET NULL`: Deleting a user account (`users`) unclaims their athlete profile (`runners.user_id = NULL`) without erasing their public race history.
+
 ---
 
 ## 3. Indexing Strategy
 
-Beyond automatic B-tree indexes created for `PRIMARY KEY` and `UNIQUE` constraints, the schema defines targeted indexes for every hot query path:
+**100% of Foreign Keys** across all 10 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`:
 
-| Index Name | Table & Columns | Query Pattern Accelerated |
+| Index Name | Table & Columns / Expression | Query Pattern Accelerated |
 |---|---|---|
 | `idx_races_status_date` | `races (status, start_date DESC)` | Race calendar filtering by `live` / `upcoming` / `completed` ordered chronologically |
+| `idx_races_surface_date` | `races (surface, start_date DESC)` | Filtering Race Center by `road` / `trail` / `track` ordered chronologically |
 | `idx_races_city` | `races (city)` | City filter lookups (`Sofia`, `Plovdiv`, `Varna`) |
-| `idx_race_distances_race_id` | `race_distances (race_id)` | Joining race distances to parent events |
+| `idx_race_distances_race_id` | `race_distances (race_id)` | Joining race distances to parent events (FK index) |
 | `idx_runners_normalized_name` | `runners (normalized_name)` | Fast Cyrillic/Latin athlete deduplication during imports & directory search |
 | `idx_runners_club` | `runners (club)` | Filtering and aggregating club stats |
-| `idx_runners_user_id` | `runners (user_id)` | Looking up the claimed athlete profile on login & `/api/auth/me` |
-| `idx_users_email` | `users (LOWER(email))` | Functional case-insensitive email lookup during authentication |
-| `idx_results_distance_time` | `results (race_distance_id, status, finish_time_ms ASC NULLS LAST)` | Pre-sorted leaderboard rendering & window rank computation |
-| `idx_results_runner_id` | `results (runner_id)` | Athlete race history & Personal Bests aggregation (`v_runner_pbs`) |
-| `idx_split_events_result_id` | `split_events (result_id)` | Fetching latest checkpoint per runner in `v_live_standings` |
-| `idx_split_events_checkpoint_id` | `split_events (checkpoint_id, elapsed_ms ASC)` | Checkpoint split ordering |
-| `idx_personal_records_runner` | `personal_records (runner_id, distance_km)` | Fetching Strava & self-reported PRs on athlete profiles |
+| `idx_runners_user_id` | `runners (user_id)` | Claimed athlete lookup on login & `/api/auth/me` (FK index) |
+| `idx_users_email_lower_unique` | `UNIQUE ON users (LOWER(email))` | Functional unique index: fast case-insensitive login + DB-enforced uniqueness |
+| `idx_results_distance_time` | `results (race_distance_id, status, finish_time_ms ASC NULLS LAST)` | Pre-sorted leaderboard rendering & window rank computation (FK index) |
+| `idx_results_finished_partial` | `results (race_distance_id, finish_time_ms ASC) WHERE status = 'finished' AND finish_time_ms IS NOT NULL` | **Partial B-Tree index** excluding DNF/DNS/registered rows for compact finisher scans |
+| `idx_results_runner_id` | `results (runner_id)` | Athlete race history & Personal Bests aggregation (`v_runner_pbs`, FK index) |
+| `idx_split_events_result_id` | `split_events (result_id)` | Fetching latest checkpoint per runner in `v_live_standings` (FK index) |
+| `idx_split_events_checkpoint_id` | `split_events (checkpoint_id, elapsed_ms ASC)` | Checkpoint split ordering (FK index) |
+| `idx_personal_records_runner` | `personal_records (runner_id, distance_km)` | Fetching Strava & self-reported PRs on athlete profiles (FK index) |
 | `idx_sync_sources_enabled` | `sync_sources (enabled, last_synced_at)` | Scheduler lookup for due automated feeds (`findDueEnabledSources`) |
 | `idx_sync_runs_started_at` | `sync_runs (started_at DESC)` | Audit log timeline in Organizer Studio |
+| `idx_sync_runs_source_started` | `sync_runs (sync_source_id, started_at DESC)` | Per-source sync history & FK coverage on `sync_runs.sync_source_id` |
 
 ---
 
