@@ -183,17 +183,17 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
              Statement stmt = conn.createStatement()) {
             long raceCount = queryCount(stmt, "SELECT COUNT(*) FROM races");
             long fiveKmCount = queryCount(stmt, "SELECT COUNT(*) FROM races WHERE slug LIKE '5kmrun-%'");
-            long myRaceResultSources = queryCount(
-                    stmt, "SELECT COUNT(*) FROM sync_sources WHERE provider_key = 'my-raceresult'"
+            long flagshipSofiaCount = queryCount(
+                    stmt, "SELECT COUNT(*) FROM races WHERE slug LIKE 'bgmajor-%'"
             );
 
-            if (raceCount <= 8L || myRaceResultSources == 0L || fiveKmCount < 80L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, myRaceResult={})...",
-                        raceCount, fiveKmCount, myRaceResultSources);
+            if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagshipMarathons={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
-                        var summary = raceDiscoveryService.discoverAndSyncAll(35, true, "scheduled");
+                        var summary = raceDiscoveryService.discoverAndSyncAll(40, true, "scheduled");
                         log.info("Background race discovery complete: {} races, {} finishers.",
                                 summary.racesDiscovered(), summary.finishersImported());
                     } catch (InterruptedException ex) {

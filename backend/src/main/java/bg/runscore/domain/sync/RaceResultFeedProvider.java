@@ -172,9 +172,11 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 continue;
             }
             String lower = (name + " " + item.path("ShowAs").asText("")).toLowerCase(Locale.ROOT);
+            String showAs = item.path("ShowAs").asText("").trim().toLowerCase(Locale.ROOT);
             boolean isSecondaryList = lower.contains("sprint") || lower.contains("team")
                     || lower.contains("отбор") || lower.contains("щафет") || lower.contains("relay")
-                    || lower.contains("age group") || lower.contains("възрастов");
+                    || lower.contains("age group") || lower.contains("възрастов")
+                    || lower.contains("details-ranks") || lower.contains("details by km");
 
             if (anyVisible == null && !isSecondaryList) {
                 anyVisible = name;
@@ -189,7 +191,8 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             if (fallbackForContest == null) {
                 fallbackForContest = name;
             }
-            if (!isSecondaryList && (lower.contains("result") || lower.contains("overall")
+            if (!isSecondaryList && ("results".equals(showAs) || lower.contains("gender results")
+                    || lower.contains("live results") || lower.contains("overall")
                     || lower.contains("резулт") || lower.contains("класир"))) {
                 bestForContest = name;
                 if (contestId.equals(itemContest)) {
@@ -277,8 +280,8 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // 1. Find finish time (prefer chip/net time like Started([{LastSplit}]), then gun/finish time, never gap time)
-        int timeIdx = findHintIndex(fieldHints, "started([", "nettime", "chiptime", "finishtime", "finish", ".gun", "time", "време", "резултат");
+        // 1. Find finish time (prefer chip/net time like Finish.CHIP or Started([{LastSplit}]), then gun/finish time, never gap time)
+        int timeIdx = findHintIndex(fieldHints, "finish.chip", "chiptime", "nettime", "started([", "finishtime", "finish.gun", ".gun", "finish", "time", "време", "резултат");
         RaceTime finishTime = null;
         if (timeIdx >= 0 && timeIdx < cells.size()) {
             finishTime = tryParseTime(cells.get(timeIdx));
@@ -299,9 +302,9 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // 2. Find runner full name
+        // 2. Find runner full name (explicitly skip NATION.IOCNAME / country columns!)
         String fullName = null;
-        int nameIdx = findHintIndex(fieldHints, "displayname", "fullname", "name", "име", "състезател");
+        int nameIdx = findNameHintIndex(fieldHints);
         int firstIdx = findHintIndex(fieldHints, "firstname", "first name");
         int lastIdx = findHintIndex(fieldHints, "lastname", "last name");
         if (nameIdx >= 0 && nameIdx < cells.size() && looksLikeName(cells.get(nameIdx))) {
@@ -430,6 +433,22 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             }
         }
         return hints;
+    }
+
+    private int findNameHintIndex(List<String> hints) {
+        String[] needles = {"flname", "displayname", "fullname", "lfname", "име", "състезател", "name"};
+        for (String needle : needles) {
+            for (int i = 0; i < hints.size(); i++) {
+                String h = hints.get(i);
+                if (h.contains("nation") || h.contains("ioc") || h.contains("club") || h.contains("team") || h.contains("ag_")) {
+                    continue;
+                }
+                if (h.contains(needle)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private int findHintIndex(List<String> hints, String... needles) {

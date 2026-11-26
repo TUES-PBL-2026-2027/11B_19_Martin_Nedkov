@@ -69,9 +69,9 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
     @Override
     public List<DiscoveredRace> discoverRaces(int maxEvents) {
         List<DiscoveredRace> discovered = new ArrayList<>();
-        // Pull ~4-5 months across all 6 Bulgarian cities (up to 120 events across 3 paginated index pages)
-        int fiveKmLimit = Math.min(Math.max(60, maxEvents * 3), 120);
-        int xlLimit = Math.max(10, Math.min(20, maxEvents));
+        // Pull ~8-10 months across all 6 Bulgarian cities (up to 240 events across 5 paginated index pages)
+        int fiveKmLimit = Math.min(Math.max(120, maxEvents * 6), 240);
+        int xlLimit = Math.max(12, Math.min(25, maxEvents));
 
         discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
         discovered.addAll(discoverXlEvents(xlLimit));
@@ -80,11 +80,11 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
-        // Pull ~1 full year across all 6 Bulgarian cities (up to 300 events across 6 paginated index pages)
+        // Pull up to ~2 full years of 5kmrun across Bulgaria (up to 550 events) + XLkmrun archive
         List<DiscoveredRace> discovered = new ArrayList<>();
-        int fiveKmLimit = Math.min(Math.max(180, maxEvents * 5), 300);
+        int fiveKmLimit = Math.min(Math.max(300, maxEvents * 10), 550);
         discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
-        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 16), 36)));
+        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 20), 45)));
         return discovered;
     }
 

@@ -97,4 +97,38 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(rows.get(1).club()).isEqualTo("EPAM");
         assertThat(rows.get(1).finishTime().formatClock()).isEqualTo("00:24:39");
     }
+
+    @Test
+    void raceResultParsesSofiaMarathon2025TenKmWithoutPickingNationCodeAsName() throws Exception {
+        RaceResultFeedProvider provider = new RaceResultFeedProvider(objectMapper);
+        String sofia10kJson = """
+                {
+                  "DataFields": ["BIB","ID","WithStatus([GenderRank.p])","FLNAME","NATION.IOCNAME","YEAR","CLUB","Finish.GUN","Finish.CHIP"],
+                  "data": {
+                    "#1_10K": {
+                      "#1_Female": [
+                        ["6361","8079","1.","Девора Аврамова","BUL","2000","ASICS","33:52","33:51"]
+                      ],
+                      "#2_Male": [
+                        ["4102","5120","12.","Иван Петров","BUL","2004","Begach","36:14","36:10"]
+                      ]
+                    }
+                  }
+                }
+                """;
+
+        List<ParsedResultRow> rows = provider.parseResultListJson(sofia10kJson);
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).fullName()).isEqualTo("Девора Аврамова");
+        assertThat(rows.get(0).gender()).isEqualTo(Gender.F);
+        assertThat(rows.get(0).birthYear()).isEqualTo(2000);
+        assertThat(rows.get(0).club()).isEqualTo("ASICS");
+        assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("00:33:51");
+
+        assertThat(rows.get(1).fullName()).isEqualTo("Иван Петров");
+        assertThat(rows.get(1).gender()).isEqualTo(Gender.M);
+        assertThat(rows.get(1).birthYear()).isEqualTo(2004);
+        assertThat(rows.get(1).finishTime().formatClock()).isEqualTo("00:36:10");
+    }
 }

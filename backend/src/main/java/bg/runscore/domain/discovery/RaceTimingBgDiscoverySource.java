@@ -85,13 +85,13 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public List<DiscoveredRace> discoverRaces(int maxEvents) {
-        return crawlEvents(LocalDate.now().getYear() - 1, Math.min(Math.max(maxEvents, 8), 16), true);
+        return crawlEvents(LocalDate.now().getYear() - 1, Math.min(Math.max(maxEvents, 20), 45), true);
     }
 
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
         int minYear = LocalDate.now().getYear() - Math.min(Math.max(yearsBack, 1), 5);
-        return crawlEvents(minYear, Math.min(Math.max(maxEvents, 15), 45), false);
+        return crawlEvents(minYear, Math.min(Math.max(maxEvents * 3, 60), 180), false);
     }
 
     private List<DiscoveredRace> crawlEvents(int minYear, int limit, boolean includeUpcoming) {
