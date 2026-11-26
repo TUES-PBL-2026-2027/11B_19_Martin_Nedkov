@@ -1,35 +1,67 @@
-import { ChevronRight, MapPin, Plus, Search, Shield, UserCheck, Users, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  Plus,
+  Search,
+  Shield,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import type { RunnerSummary } from '../types/api';
+import type { RunnerDirectoryPage } from '../types/api';
+
+const PAGE_SIZE = 24;
 
 export function RunnersPage() {
   const navigate = useNavigate();
   const { user, openAuthModal, refreshMe } = useAuth();
   const [query, setQuery] = useState('');
-  const [runners, setRunners] = useState<RunnerSummary[]>([]);
+  const [gender, setGender] = useState('');
+  const [city, setCity] = useState('All');
+  const [claimedOnly, setClaimedOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [directory, setDirectory] = useState<RunnerDirectoryPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
   useEffect(() => {
+    setPage(1);
+  }, [query, gender, city, claimedOnly]);
+
+  useEffect(() => {
+    let active = true;
     const timer = setTimeout(async () => {
       setLoading(true);
       setError(null);
       try {
-        const data = await api.searchRunners(query.trim() || undefined);
-        setRunners(data);
+        const data = await api.getRunnerDirectory({
+          q: query.trim() || undefined,
+          gender: gender || undefined,
+          city: city !== 'All' ? city : undefined,
+          claimedOnly,
+          page,
+          pageSize: PAGE_SIZE,
+        });
+        if (active) setDirectory(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load runners');
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load runners');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }, 180);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, gender, city, claimedOnly, page]);
 
   const handlePrimaryCta = () => {
     if (!user) {
@@ -43,13 +75,23 @@ export function RunnersPage() {
     setShowCreate(true);
   };
 
+  const runners = directory?.items ?? [];
+  const totalItems = directory?.totalItems ?? 0;
+  const totalPages = directory?.totalPages ?? 1;
+  const cityPills = ['All', ...(directory?.topCities ?? [])];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="flex items-baseline gap-2.5">
           <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Runners
           </h1>
+          {!loading && (
+            <span className="font-mono-time text-xs font-semibold text-neutral-400">
+              {totalItems.toLocaleString()}
+            </span>
+          )}
         </div>
 
         <button
@@ -71,14 +113,74 @@ export function RunnersPage() {
         </button>
       </div>
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search runners, clubs, or cities..."
-          className="w-full rounded-2xl border border-neutral-200 bg-white py-3.5 pl-11 pr-4 text-sm text-neutral-900 placeholder-neutral-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition focus:border-[#FC4C02]"
-        />
+      {/* Search & Filters Card */}
+      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <div className="relative border-b border-neutral-100">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search runners, clubs, or cities..."
+            className="w-full bg-white py-3.5 pl-11 pr-4 text-sm text-neutral-900 placeholder-neutral-400 outline-none"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2 bg-neutral-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+          {/* City Pills */}
+          <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+            {cityPills.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCity(c)}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  city === c
+                    ? 'bg-neutral-900 text-white'
+                    : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+
+          {/* Gender + Verified Filter */}
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+            <div className="inline-flex rounded-lg bg-neutral-200/60 p-0.5">
+              {[
+                { key: '', label: 'All' },
+                { key: 'M', label: 'Men' },
+                { key: 'F', label: 'Women' },
+              ].map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  onClick={() => setGender(g.key)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    gender === g.key
+                      ? 'bg-white text-neutral-900 shadow-xs'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setClaimedOnly((prev) => !prev)}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                claimedOnly
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Verified
+            </button>
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -98,53 +200,98 @@ export function RunnersPage() {
         </div>
       ) : runners.length === 0 ? (
         <div className="rounded-2xl border border-neutral-200 bg-white p-10 text-center text-sm text-neutral-500">
-          No runners found matching &ldquo;{query}&rdquo;.
+          No runners match your current filters.
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {runners.map((runner) => (
-            <Link
-              key={runner.id}
-              to={`/runners/${runner.slug}`}
-              className="group flex items-center justify-between rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 sm:p-4"
-            >
-              <div className="flex min-w-0 items-center gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-extrabold text-neutral-700">
-                  {runner.hidden ? (
-                    <Shield className="h-5 w-5 text-neutral-400" />
-                  ) : (
-                    runner.displayName
-                      .split(' ')
-                      .slice(0, 2)
-                      .map((p) => p[0])
-                      .join('')
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-neutral-900 transition group-hover:text-[#FC4C02]">
-                    {runner.displayName}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-                    <span>{runner.gender}</span>
-                    {runner.club && (
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="h-3 w-3 text-neutral-400" />
-                        {runner.club}
-                      </span>
-                    )}
-                    {runner.city && (
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-neutral-400" />
-                        {runner.city}
-                      </span>
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {runners.map((runner) => (
+              <Link
+                key={runner.id}
+                to={`/runners/${runner.slug}`}
+                className="group flex items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 sm:p-4"
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-extrabold text-neutral-700">
+                    {runner.hidden ? (
+                      <Shield className="h-5 w-5 text-neutral-400" />
+                    ) : (
+                      runner.displayName
+                        .split(' ')
+                        .slice(0, 2)
+                        .map((p) => p[0])
+                        .join('')
                     )}
                   </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-neutral-900 transition group-hover:text-[#FC4C02]">
+                        {runner.displayName}
+                      </span>
+                      {runner.claimed && (
+                        <ShieldCheck
+                          className="h-3.5 w-3.5 shrink-0 text-[#15803D]"
+                          aria-label="Verified profile"
+                        />
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
+                      <span>{runner.gender}</span>
+                      {runner.racesCount > 0 && (
+                        <span className="font-mono-time font-semibold text-neutral-600">
+                          {runner.racesCount} {runner.racesCount === 1 ? 'race' : 'races'}
+                        </span>
+                      )}
+                      {runner.club && (
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Users className="h-3 w-3 shrink-0 text-neutral-400" />
+                          <span className="truncate">{runner.club}</span>
+                        </span>
+                      )}
+                      {runner.city && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3 w-3 shrink-0 text-neutral-400" />
+                          {runner.city}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-neutral-600" />
+              </Link>
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-2xl border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <span>
+                Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalItems)} of{' '}
+                {totalItems.toLocaleString()} runners
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                </button>
+                <span className="px-2 font-mono-time font-semibold">
+                  {page} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                >
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-neutral-600" />
-            </Link>
-          ))}
-        </div>
+            </div>
+          )}
+        </>
       )}
 
       {showCreate && (

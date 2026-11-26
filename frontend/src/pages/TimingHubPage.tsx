@@ -6,7 +6,9 @@ import {
   Power,
   Radio,
   RefreshCw,
+  ShieldCheck,
   Upload,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
@@ -14,6 +16,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type {
+  ClaimRequest,
   ImportCsvResponse,
   LiveStanding,
   RaceDetail,
@@ -35,7 +38,10 @@ export function TimingHubPage() {
   const [races, setRaces] = useState<RaceSummary[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(searchParams.get('race') ?? '');
   const [raceDetail, setRaceDetail] = useState<RaceDetail | null>(null);
-  const [tab, setTab] = useState<'auto' | 'live' | 'csv'>('auto');
+  const [tab, setTab] = useState<'auto' | 'live' | 'csv' | 'claims'>('auto');
+  const [claimRequests, setClaimRequests] = useState<ClaimRequest[]>([]);
+  const [claimStatusFilter, setClaimStatusFilter] = useState<'pending' | 'all'>('pending');
+  const [claimFeedback, setClaimFeedback] = useState<string | null>(null);
 
   const [providers, setProviders] = useState<SyncProvider[]>([]);
   const [syncSources, setSyncSources] = useState<SyncSource[]>([]);
@@ -61,16 +67,45 @@ export function TimingHubPage() {
 
   const loadSyncData = async () => {
     try {
-      const [prov, src, runs] = await Promise.all([
+      const [prov, src, runs, claims] = await Promise.all([
         api.listSyncProviders(),
         api.listSyncSources(),
         api.listSyncRuns(15),
+        api.listClaimRequests(claimStatusFilter),
       ]);
       setProviders(prov);
       setSyncSources(src);
       setSyncRuns(runs);
+      setClaimRequests(claims);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load sync sources');
+    }
+  };
+
+  useEffect(() => {
+    if (!canManageRaces) return;
+    void api
+      .listClaimRequests(claimStatusFilter)
+      .then(setClaimRequests)
+      .catch(() => {});
+  }, [canManageRaces, claimStatusFilter]);
+
+  const handleReviewClaim = async (claimId: string, approve: boolean) => {
+    setBusy(true);
+    setError(null);
+    setClaimFeedback(null);
+    try {
+      const updated = await api.reviewClaimRequest(claimId, approve);
+      setClaimFeedback(
+        approve
+          ? `Approved claim for ${updated.runnerName} (${updated.requesterEmail}).`
+          : `Rejected claim request for ${updated.runnerName}.`
+      );
+      setClaimRequests(await api.listClaimRequests(claimStatusFilter));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to review claim request');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -300,6 +335,20 @@ export function TimingHubPage() {
             }`}
           >
             <Upload className="h-3.5 w-3.5 text-[#FC4C02]" /> CSV Upload
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('claims')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              tab === 'claims' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[#FC4C02]" /> Claim Queue
+            {claimRequests.filter((c) => c.status === 'pending').length > 0 && (
+              <span className="rounded-full bg-[#FC4C02] px-1.5 py-0.5 font-mono-time text-[10px] font-bold text-white">
+                {claimRequests.filter((c) => c.status === 'pending').length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -752,6 +801,114 @@ export function TimingHubPage() {
             {busy ? 'Importing...' : 'Import results'}
           </button>
         </form>
+      )}
+
+      {tab === 'claims' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-neutral-900">
+                Profile Claim Verification Queue
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Approve or reject manual athlete profile claim requests and audit verified claims.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-neutral-100 p-1">
+              {(['pending', 'all'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setClaimStatusFilter(st)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition ${
+                    claimStatusFilter === st
+                      ? 'bg-white text-neutral-900 shadow-xs'
+                      : 'text-neutral-500 hover:text-neutral-900'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {claimFeedback && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+              {claimFeedback}
+            </div>
+          )}
+
+          <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            {claimRequests.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-neutral-500">
+                No {claimStatusFilter === 'pending' ? 'pending ' : ''}claim requests right now.
+              </div>
+            ) : (
+              claimRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/runners/${req.runnerSlug}`}
+                        className="text-sm font-extrabold text-neutral-900 hover:text-[#FC4C02]"
+                      >
+                        {req.runnerName}
+                      </Link>
+                      <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-600">
+                        {req.method.replace('_', ' ')}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          req.status === 'approved'
+                            ? 'bg-emerald-50 text-[#15803D]'
+                            : req.status === 'rejected'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-[#B45309]'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-neutral-500">
+                      Requested by <span className="font-semibold text-neutral-800">{req.requesterDisplayName}</span>{' '}
+                      ({req.requesterEmail}) · {new Date(req.createdAt).toLocaleString('en-GB')}
+                    </div>
+                    {req.proofSummary && (
+                      <p className="rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
+                        {req.proofSummary}
+                      </p>
+                    )}
+                  </div>
+
+                  {req.status === 'pending' && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReviewClaim(req.id, true)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReviewClaim(req.id, false)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

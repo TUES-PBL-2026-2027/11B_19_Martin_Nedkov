@@ -112,6 +112,33 @@ export interface RunnerSummary {
   city: string | null;
   club: string | null;
   hidden: boolean;
+  claimed: boolean;
+  racesCount: number;
+}
+
+export interface RunnerDirectoryPage {
+  items: RunnerSummary[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  topCities: string[];
+}
+
+export interface ClaimRequest {
+  id: string;
+  runnerId: string;
+  runnerSlug: string;
+  runnerName: string;
+  userId: string;
+  requesterEmail: string;
+  requesterDisplayName: string;
+  method: 'gpx_upload' | 'bib_verify' | 'manual_review';
+  status: 'pending' | 'approved' | 'rejected';
+  proofSummary: string | null;
+  reviewerNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
 }
 
 export interface RunnerPb {
@@ -128,6 +155,7 @@ export interface RunnerPb {
 }
 
 export interface RunnerHistory {
+  resultId: string | null;
   raceSlug: string;
   raceName: string;
   startDate: string;
@@ -146,6 +174,7 @@ export interface RunnerProfile extends RunnerSummary {
   bio: string | null;
   claimed: boolean;
   ownedByCurrentUser: boolean;
+  hasPendingClaimByCurrentUser: boolean;
   stravaConnected: boolean;
   stravaAthleteId: number | null;
   personalBests: RunnerPb[];

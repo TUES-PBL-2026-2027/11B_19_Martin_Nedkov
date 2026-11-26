@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   AuthUser,
+  ClaimRequest,
   CreateRacePayload,
   DiscoveryResponse,
   ImportCsvResponse,
@@ -8,6 +9,7 @@ import type {
   LiveStanding,
   RaceDetail,
   RaceSummary,
+  RunnerDirectoryPage,
   RunnerProfile,
   RunnerSummary,
   StravaStatus,
@@ -133,6 +135,66 @@ export const api = {
   searchRunners(q?: string): Promise<RunnerSummary[]> {
     const qs = q ? `?q=${encodeURIComponent(q)}` : '';
     return request<RunnerSummary[]>(`/api/runners${qs}`);
+  },
+
+  getRunnerDirectory(params?: {
+    q?: string;
+    gender?: string;
+    city?: string;
+    claimedOnly?: boolean;
+    page?: number;
+    pageSize?: number;
+  }): Promise<RunnerDirectoryPage> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set('q', params.q);
+    if (params?.gender) search.set('gender', params.gender);
+    if (params?.city && params.city !== 'All') search.set('city', params.city);
+    if (params?.claimedOnly) search.set('claimedOnly', 'true');
+    if (params?.page) search.set('page', String(params.page));
+    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return request<RunnerDirectoryPage>(`/api/runners/directory${qs ? `?${qs}` : ''}`);
+  },
+
+  claimRunnerWithGpx(slug: string, gpxContent: string, fileName?: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/claim-gpx`, {
+      method: 'POST',
+      body: JSON.stringify({ gpxContent, fileName }),
+    });
+  },
+
+  submitManualClaimRequest(slug: string, note: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(`/api/runners/${encodeURIComponent(slug)}/claim-request`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
+  },
+
+  unlinkRaceResult(slug: string, resultId: string): Promise<RunnerProfile> {
+    return request<RunnerProfile>(
+      `/api/runners/${encodeURIComponent(slug)}/results/${encodeURIComponent(resultId)}/unlink`,
+      { method: 'POST' }
+    );
+  },
+
+  listClaimRequests(status = 'pending'): Promise<ClaimRequest[]> {
+    return request<ClaimRequest[]>(
+      `/api/runners/claim-requests?status=${encodeURIComponent(status)}`
+    );
+  },
+
+  reviewClaimRequest(
+    claimId: string,
+    approve: boolean,
+    reviewerNote?: string
+  ): Promise<ClaimRequest> {
+    return request<ClaimRequest>(
+      `/api/runners/claim-requests/${encodeURIComponent(claimId)}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ approve, reviewerNote: reviewerNote?.trim() || undefined }),
+      }
+    );
   },
 
   createRunner(payload: {

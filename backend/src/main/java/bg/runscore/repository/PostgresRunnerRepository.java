@@ -4,8 +4,11 @@ import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
+import bg.runscore.dto.ClaimRequestDto;
+import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.RunnerPbDto;
+import bg.runscore.dto.RunnerSummaryDto;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -16,7 +19,9 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -61,6 +66,105 @@ public class PostgresRunnerRepository implements RunnerRepository {
     }
 
     @Override
+    public RunnerDirectoryPageDto findDirectoryPage(
+            String query,
+            String normalizedQuery,
+            String gender,
+            String city,
+            boolean claimedOnly,
+            int page,
+            int pageSize
+    ) {
+        int safePage = Math.max(1, page);
+        int safePageSize = Math.min(Math.max(pageSize, 6), 60);
+        int offset = (safePage - 1) * safePageSize;
+
+        StringBuilder where = new StringBuilder(" WHERE r.is_hidden = FALSE ");
+        Map<String, Object> params = new LinkedHashMap<>();
+
+        if (query != null && !query.isBlank()) {
+            where.append("""
+                     AND (
+                         r.full_name ILIKE :rawPattern
+                         OR r.normalized_name ILIKE :normPattern
+                         OR COALESCE(r.club, '') ILIKE :rawPattern
+                         OR COALESCE(r.city, '') ILIKE :rawPattern
+                     )
+                    """);
+            params.put("rawPattern", "%" + query.trim() + "%");
+            params.put("normPattern", "%" + normalizedQuery + "%");
+        }
+        if (gender != null && !gender.isBlank()) {
+            where.append(" AND r.gender = :gender ");
+            params.put("gender", gender.trim().toUpperCase());
+        }
+        if (city != null && !city.isBlank() && !"All".equalsIgnoreCase(city.trim())) {
+            where.append(" AND COALESCE(r.city, '') ILIKE :cityPattern ");
+            params.put("cityPattern", "%" + city.trim() + "%");
+        }
+        if (claimedOnly) {
+            where.append(" AND r.user_id IS NOT NULL ");
+        }
+
+        String countSql = "SELECT COUNT(*) FROM runners r " + where;
+        JdbcClient.StatementSpec countSpec = jdbcClient.sql(countSql);
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            countSpec = countSpec.param(entry.getKey(), entry.getValue());
+        }
+        long totalItems = countSpec.query(Long.class).single();
+        int totalPages = Math.max(1, (int) Math.ceil((double) totalItems / safePageSize));
+
+        String itemsSql = """
+                SELECT r.id, r.slug, r.full_name, r.gender, r.birth_year, r.city, r.club,
+                       r.is_hidden, (r.user_id IS NOT NULL) AS claimed,
+                       COUNT(res.id) FILTER (WHERE res.status = 'finished')::INTEGER AS races_count
+                FROM runners r
+                LEFT JOIN results res ON res.runner_id = r.id
+                """ + where + """
+                GROUP BY r.id
+                ORDER BY
+                    (r.user_id IS NOT NULL) DESC,
+                    COUNT(res.id) FILTER (WHERE res.status = 'finished') DESC,
+                    r.full_name ASC
+                LIMIT :limit OFFSET :offset
+                """;
+
+        JdbcClient.StatementSpec itemsSpec = jdbcClient.sql(itemsSql);
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            itemsSpec = itemsSpec.param(entry.getKey(), entry.getValue());
+        }
+        itemsSpec = itemsSpec.param("limit", safePageSize).param("offset", offset);
+
+        List<RunnerSummaryDto> items = itemsSpec
+                .query((rs, rowNum) -> new RunnerSummaryDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("slug"),
+                        rs.getString("full_name"),
+                        rs.getString("gender"),
+                        toNullableInt(rs, "birth_year"),
+                        rs.getString("city"),
+                        rs.getString("club"),
+                        rs.getBoolean("is_hidden"),
+                        rs.getBoolean("claimed"),
+                        rs.getInt("races_count")
+                ))
+                .list();
+
+        List<String> topCities = jdbcClient.sql("""
+                        SELECT city
+                        FROM runners
+                        WHERE is_hidden = FALSE AND city IS NOT NULL AND TRIM(city) <> ''
+                        GROUP BY city
+                        ORDER BY COUNT(*) DESC, city ASC
+                        LIMIT 8
+                        """)
+                .query(String.class)
+                .list();
+
+        return new RunnerDirectoryPageDto(items, safePage, safePageSize, totalItems, totalPages, topCities);
+    }
+
+    @Override
     public Optional<Runner> findBySlug(String slug) {
         return jdbcClient.sql("SELECT " + RUNNER_COLUMNS + " FROM runners WHERE slug = :slug")
                 .param("slug", slug)
@@ -78,24 +182,55 @@ public class PostgresRunnerRepository implements RunnerRepository {
 
     @Override
     public Optional<Runner> findByNormalizedNameAndBirthYear(String normalizedName, Integer birthYear) {
-        if (birthYear != null) {
-            Optional<Runner> exact = jdbcClient.sql(
-                            "SELECT " + RUNNER_COLUMNS + " FROM runners WHERE normalized_name = :normalizedName AND birth_year = :birthYear LIMIT 1"
-                    )
-                    .param("normalizedName", normalizedName)
-                    .param("birthYear", birthYear)
-                    .query(this::mapRunner)
-                    .optional();
-            if (exact.isPresent()) {
-                return exact;
-            }
-        }
-        return jdbcClient.sql(
-                        "SELECT " + RUNNER_COLUMNS + " FROM runners WHERE normalized_name = :normalizedName LIMIT 1"
+        return findBestMatch(normalizedName, Gender.OTHER, birthYear);
+    }
+
+    /**
+     * Disambiguated athlete matching:
+     * 1. Exact match on (normalized_name, birth_year) with compatible gender.
+     * 2. Match on (normalized_name, gender) when at least one side lacks a birth_year.
+     * Never merges two runners with conflicting known birth years or opposite known genders (M vs F).
+     */
+    @Override
+    public Optional<Runner> findBestMatch(String normalizedName, Gender gender, Integer birthYear) {
+        List<Runner> candidates = jdbcClient.sql(
+                        "SELECT " + RUNNER_COLUMNS + " FROM runners WHERE normalized_name = :normalizedName ORDER BY (user_id IS NOT NULL) DESC, created_at ASC"
                 )
                 .param("normalizedName", normalizedName)
                 .query(this::mapRunner)
-                .optional();
+                .list();
+
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 1. Exact birth year + compatible gender
+        if (birthYear != null) {
+            for (Runner candidate : candidates) {
+                if (birthYear.equals(candidate.getBirthYear()) && isGenderCompatible(candidate.getGender(), gender)) {
+                    return Optional.of(candidate);
+                }
+            }
+        }
+
+        // 2. Compatible gender where birth year does not conflict
+        for (Runner candidate : candidates) {
+            boolean genderOk = isGenderCompatible(candidate.getGender(), gender);
+            boolean birthYearConflict = birthYear != null
+                    && candidate.getBirthYear() != null
+                    && !birthYear.equals(candidate.getBirthYear());
+            if (genderOk && !birthYearConflict) {
+                return Optional.of(candidate);
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    private boolean isGenderCompatible(Gender existing, Gender incoming) {
+        if (existing == null || incoming == null) return true;
+        if (existing == Gender.OTHER || incoming == Gender.OTHER) return true;
+        return existing == incoming;
     }
 
     @Override
@@ -154,6 +289,167 @@ public class PostgresRunnerRepository implements RunnerRepository {
                 .param("runnerId", runnerId)
                 .update();
         return updated > 0;
+    }
+
+    @Override
+    public boolean reassignResultToRunner(UUID resultId, UUID fromRunnerId, UUID toRunnerId) {
+        int updated = jdbcClient.sql("""
+                        UPDATE results
+                        SET runner_id = :toRunnerId,
+                            updated_at = NOW()
+                        WHERE id = :resultId
+                          AND runner_id = :fromRunnerId
+                        """)
+                .param("toRunnerId", toRunnerId)
+                .param("resultId", resultId)
+                .param("fromRunnerId", fromRunnerId)
+                .update();
+        return updated > 0;
+    }
+
+    @Override
+    public UUID insertClaimRequest(
+            UUID runnerId,
+            UUID userId,
+            String method,
+            String status,
+            String proofSummary,
+            UUID reviewedBy
+    ) {
+        return jdbcClient.sql("""
+                        INSERT INTO claim_requests (
+                            runner_id, user_id, method, status, proof_summary, reviewed_by, reviewed_at
+                        )
+                        VALUES (
+                            :runnerId, :userId, :method, :status, :proofSummary, :reviewedBy,
+                            CASE WHEN :status = 'pending' THEN NULL ELSE NOW() END
+                        )
+                        RETURNING id
+                        """)
+                .param("runnerId", runnerId)
+                .param("userId", userId)
+                .param("method", method)
+                .param("status", status)
+                .param("proofSummary", proofSummary, Types.VARCHAR)
+                .param("reviewedBy", reviewedBy, Types.OTHER)
+                .query(UUID.class)
+                .single();
+    }
+
+    @Override
+    public boolean hasPendingClaimRequest(UUID runnerId, UUID userId) {
+        if (runnerId == null || userId == null) {
+            return false;
+        }
+        Long count = jdbcClient.sql("""
+                        SELECT COUNT(*)
+                        FROM claim_requests
+                        WHERE runner_id = :runnerId
+                          AND user_id = :userId
+                          AND status = 'pending'
+                        """)
+                .param("runnerId", runnerId)
+                .param("userId", userId)
+                .query(Long.class)
+                .single();
+        return count != null && count > 0;
+    }
+
+    @Override
+    public List<ClaimRequestDto> findClaimRequests(String status) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT cr.id,
+                       cr.runner_id,
+                       r.slug AS runner_slug,
+                       r.full_name AS runner_name,
+                       cr.user_id,
+                       u.email AS requester_email,
+                       u.display_name AS requester_display_name,
+                       cr.method,
+                       cr.status,
+                       cr.proof_summary,
+                       cr.reviewer_note,
+                       cr.created_at,
+                       cr.reviewed_at
+                FROM claim_requests cr
+                JOIN runners r ON r.id = cr.runner_id
+                JOIN users u ON u.id = cr.user_id
+                WHERE 1 = 1
+                """);
+
+        JdbcClient.StatementSpec spec;
+        if (status != null && !status.isBlank() && !"all".equalsIgnoreCase(status)) {
+            sql.append(" AND cr.status = :status ORDER BY cr.created_at DESC LIMIT 100");
+            spec = jdbcClient.sql(sql.toString()).param("status", status.trim().toLowerCase());
+        } else {
+            sql.append(" ORDER BY CASE cr.status WHEN 'pending' THEN 0 ELSE 1 END, cr.created_at DESC LIMIT 100");
+            spec = jdbcClient.sql(sql.toString());
+        }
+
+        return spec.query(this::mapClaimRequest).list();
+    }
+
+    @Override
+    public Optional<ClaimRequestDto> findClaimRequestById(UUID claimId) {
+        return jdbcClient.sql("""
+                        SELECT cr.id,
+                               cr.runner_id,
+                               r.slug AS runner_slug,
+                               r.full_name AS runner_name,
+                               cr.user_id,
+                               u.email AS requester_email,
+                               u.display_name AS requester_display_name,
+                               cr.method,
+                               cr.status,
+                               cr.proof_summary,
+                               cr.reviewer_note,
+                               cr.created_at,
+                               cr.reviewed_at
+                        FROM claim_requests cr
+                        JOIN runners r ON r.id = cr.runner_id
+                        JOIN users u ON u.id = cr.user_id
+                        WHERE cr.id = :id
+                        """)
+                .param("id", claimId)
+                .query(this::mapClaimRequest)
+                .optional();
+    }
+
+    @Override
+    public boolean updateClaimRequestStatus(UUID claimId, String status, String reviewerNote, UUID reviewedBy) {
+        int updated = jdbcClient.sql("""
+                        UPDATE claim_requests
+                        SET status = :status,
+                            reviewer_note = :reviewerNote,
+                            reviewed_by = :reviewedBy,
+                            reviewed_at = NOW()
+                        WHERE id = :id
+                          AND status = 'pending'
+                        """)
+                .param("status", status)
+                .param("reviewerNote", reviewerNote, Types.VARCHAR)
+                .param("reviewedBy", reviewedBy, Types.OTHER)
+                .param("id", claimId)
+                .update();
+        return updated > 0;
+    }
+
+    @Override
+    public void rejectOtherPendingClaimsForRunner(UUID runnerId, UUID approvedClaimId, UUID reviewedBy) {
+        jdbcClient.sql("""
+                        UPDATE claim_requests
+                        SET status = 'rejected',
+                            reviewer_note = 'Profile was claimed by another verified request.',
+                            reviewed_by = :reviewedBy,
+                            reviewed_at = NOW()
+                        WHERE runner_id = :runnerId
+                          AND id <> :approvedClaimId
+                          AND status = 'pending'
+                        """)
+                .param("reviewedBy", reviewedBy, Types.OTHER)
+                .param("runnerId", runnerId)
+                .param("approvedClaimId", approvedClaimId)
+                .update();
     }
 
     @Override
@@ -339,7 +635,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
     @Override
     public List<RunnerHistoryDto> findRaceHistory(UUID runnerId) {
         return jdbcClient.sql("""
-                        SELECT race_slug, race_name, start_date, distance_label, distance_km,
+                        SELECT result_id, race_slug, race_name, start_date, distance_label, distance_km,
                                bib_number, status, finish_time_formatted, pace_per_km,
                                overall_rank, gender_rank, category
                         FROM v_race_leaderboard
@@ -349,6 +645,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
                         """)
                 .param("runnerId", runnerId)
                 .query((rs, rowNum) -> new RunnerHistoryDto(
+                        rs.getObject("result_id", UUID.class),
                         rs.getString("race_slug"),
                         rs.getString("race_name"),
                         rs.getObject("start_date", OffsetDateTime.class),
@@ -406,6 +703,24 @@ public class PostgresRunnerRepository implements RunnerRepository {
                         rs.getObject("strava_token_expires_at", OffsetDateTime.class)
                 ))
                 .optional();
+    }
+
+    private ClaimRequestDto mapClaimRequest(ResultSet rs, int rowNum) throws SQLException {
+        return new ClaimRequestDto(
+                rs.getObject("id", UUID.class),
+                rs.getObject("runner_id", UUID.class),
+                rs.getString("runner_slug"),
+                rs.getString("runner_name"),
+                rs.getObject("user_id", UUID.class),
+                rs.getString("requester_email"),
+                rs.getString("requester_display_name"),
+                rs.getString("method"),
+                rs.getString("status"),
+                rs.getString("proof_summary"),
+                rs.getString("reviewer_note"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("reviewed_at", OffsetDateTime.class)
+        );
     }
 
     private Runner mapRunner(ResultSet rs, int rowNum) throws SQLException {

@@ -15,6 +15,7 @@ public record RunnerProfileDto(
         boolean hidden,
         boolean claimed,
         boolean ownedByCurrentUser,
+        boolean hasPendingClaimByCurrentUser,
         boolean stravaConnected,
         Long stravaAthleteId,
         List<RunnerPbDto> personalBests,

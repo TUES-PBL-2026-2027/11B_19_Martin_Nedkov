@@ -6,7 +6,7 @@ This document summarizes the relational database architecture, normalization, in
 
 ## 1. Normalization (1NF → 2NF → 3NF)
 
-All **11 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, and `08_race_series_and_surfaces.sql` satisfy Third Normal Form (3NF):
+All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, `08_race_series_and_surfaces.sql`, and `09_claims_and_runner_hub.sql` satisfy Third Normal Form (3NF):
 
 1. **First Normal Form (1NF):**
    - Every column holds an atomic value (durations are stored as integer milliseconds `finish_time_ms` / `elapsed_ms`, not comma-separated or unparsed strings).
@@ -34,6 +34,7 @@ All **11 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `personal_records` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE` | `distance_km > 0`; `time_ms > 0`; `verification_source IN ('official_race', 'strava', 'self_reported')`; `UNIQUE (runner_id, verification_source, external_activity_id)` |
 | `sync_sources` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `poll_interval_seconds >= 5`; `UNIQUE (race_distance_id, provider_key)` |
 | `sync_runs` | `PK (id)`, `FK sync_source_id → sync_sources(id) ON DELETE CASCADE` | `trigger_type IN ('scheduled', 'manual')`; `status IN ('success', 'failed', 'skipped')` |
+| `claim_requests` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE`, `FK user_id → users(id) ON DELETE CASCADE`, `FK reviewed_by → users(id) ON DELETE SET NULL` | `method IN ('gpx_upload', 'bib_verify', 'manual_review')`; `status IN ('pending', 'approved', 'rejected')`; partial `UNIQUE (runner_id, user_id) WHERE status = 'pending'` |
 
 ### Relational Key & Cardinality Map
 
@@ -51,7 +52,7 @@ All **11 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 
 ## 3. Indexing Strategy
 
-**100% of Foreign Keys** across all 11 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql` and `08_race_series_and_surfaces.sql`:
+**100% of Foreign Keys** across all 12 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`, `08_race_series_and_surfaces.sql`, and `09_claims_and_runner_hub.sql`:
 
 | Index Name | Table & Columns / Expression | Query Pattern Accelerated |
 |---|---|---|
@@ -74,6 +75,9 @@ All **11 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `idx_sync_sources_enabled` | `sync_sources (enabled, last_synced_at)` | Scheduler lookup for due automated feeds (`findDueEnabledSources`) |
 | `idx_sync_runs_started_at` | `sync_runs (started_at DESC)` | Audit log timeline in Organizer Studio |
 | `idx_sync_runs_source_started` | `sync_runs (sync_source_id, started_at DESC)` | Per-source sync history & FK coverage on `sync_runs.sync_source_id` |
+| `idx_runners_norm_gender_birth` | `runners (normalized_name, gender, birth_year)` | Disambiguated athlete matching during imports (separating same-name runners) |
+| `idx_claim_requests_status_created` | `claim_requests (status, created_at DESC)` | Admin pending profile-claim approval queue |
+| `idx_claim_requests_runner_id` / `user_id` / `reviewed_by` | `claim_requests` FK indexes + partial unique `(runner_id, user_id) WHERE status = 'pending'` | Full FK coverage & single-pending-claim enforcement |
 
 ---
 

@@ -2,10 +2,15 @@ package bg.runscore.controller;
 
 import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.auth.JwtTokenService;
+import bg.runscore.dto.ClaimRequestDto;
 import bg.runscore.dto.ClaimRunnerRequest;
 import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
+import bg.runscore.dto.GpxClaimRequest;
+import bg.runscore.dto.ManualClaimRequest;
 import bg.runscore.dto.PrivacyUpdateRequest;
+import bg.runscore.dto.ReviewClaimRequest;
+import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerProfileDto;
 import bg.runscore.dto.RunnerSummaryDto;
 import bg.runscore.dto.UpdateRunnerProfileRequest;
@@ -45,6 +50,37 @@ public class RunnerController {
         return runnerService.searchRunners(q);
     }
 
+    @GetMapping("/directory")
+    public RunnerDirectoryPageDto getDirectory(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) String city,
+            @RequestParam(defaultValue = "false") boolean claimedOnly,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "24") int pageSize
+    ) {
+        return runnerService.getDirectory(q, gender, city, claimedOnly, page, pageSize);
+    }
+
+    @GetMapping("/claim-requests")
+    public List<ClaimRequestDto> listClaimRequests(
+            @RequestParam(defaultValue = "pending") String status,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return runnerService.listClaimRequests(status);
+    }
+
+    @PostMapping("/claim-requests/{claimId}/review")
+    public ClaimRequestDto reviewClaimRequest(
+            @PathVariable UUID claimId,
+            @Valid @RequestBody ReviewClaimRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser reviewer = jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return runnerService.reviewClaimRequest(claimId, request, reviewer);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public RunnerProfileDto createRunner(
@@ -74,6 +110,37 @@ public class RunnerController {
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
         return runnerService.claimRunner(slug, request, actor);
+    }
+
+    @PostMapping("/{slug}/claim-gpx")
+    public RunnerProfileDto claimRunnerWithGpx(
+            @PathVariable String slug,
+            @Valid @RequestBody GpxClaimRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return runnerService.claimRunnerWithGpx(slug, request, actor);
+    }
+
+    @PostMapping("/{slug}/claim-request")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RunnerProfileDto submitManualClaimRequest(
+            @PathVariable String slug,
+            @Valid @RequestBody ManualClaimRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return runnerService.submitManualClaimRequest(slug, request, actor);
+    }
+
+    @PostMapping("/{slug}/results/{resultId}/unlink")
+    public RunnerProfileDto unlinkResultFromProfile(
+            @PathVariable String slug,
+            @PathVariable UUID resultId,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return runnerService.unlinkResultFromProfile(slug, resultId, actor);
     }
 
     @PutMapping("/{slug}")

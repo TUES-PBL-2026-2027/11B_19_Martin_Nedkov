@@ -3,6 +3,8 @@ package bg.runscore.repository;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
+import bg.runscore.dto.ClaimRequestDto;
+import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.RunnerPbDto;
 
@@ -17,11 +19,23 @@ public interface RunnerRepository {
 
     List<Runner> searchRunners(String query, String normalizedQuery);
 
+    RunnerDirectoryPageDto findDirectoryPage(
+            String query,
+            String normalizedQuery,
+            String gender,
+            String city,
+            boolean claimedOnly,
+            int page,
+            int pageSize
+    );
+
     Optional<Runner> findBySlug(String slug);
 
     Optional<Runner> findByUserId(UUID userId);
 
     Optional<Runner> findByNormalizedNameAndBirthYear(String normalizedName, Integer birthYear);
+
+    Optional<Runner> findBestMatch(String normalizedName, Gender gender, Integer birthYear);
 
     Runner createRunner(
             String slug,
@@ -60,6 +74,27 @@ public interface RunnerRepository {
     }
 
     boolean claimRunner(UUID runnerId, UUID userId);
+
+    boolean reassignResultToRunner(UUID resultId, UUID fromRunnerId, UUID toRunnerId);
+
+    UUID insertClaimRequest(
+            UUID runnerId,
+            UUID userId,
+            String method,
+            String status,
+            String proofSummary,
+            UUID reviewedBy
+    );
+
+    boolean hasPendingClaimRequest(UUID runnerId, UUID userId);
+
+    List<ClaimRequestDto> findClaimRequests(String status);
+
+    Optional<ClaimRequestDto> findClaimRequestById(UUID claimId);
+
+    boolean updateClaimRequestStatus(UUID claimId, String status, String reviewerNote, UUID reviewedBy);
+
+    void rejectOtherPendingClaimsForRunner(UUID runnerId, UUID approvedClaimId, UUID reviewedBy);
 
     void updateProfile(UUID runnerId, Integer birthYear, String city, String club, String bio);
 

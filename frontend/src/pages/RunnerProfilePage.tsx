@@ -14,11 +14,13 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
+  Unlink,
+  Upload,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { StoryShareModal } from '../components/StoryShareModal';
@@ -132,6 +134,26 @@ export function RunnerProfilePage() {
     }
   };
 
+  const handleUnlinkResult = async (resultId: string, raceName: string) => {
+    if (!profile) return;
+    const confirmed = window.confirm(
+      `Remove "${raceName}" from your profile? The result will remain on the race leaderboard under a separate unclaimed entry.`
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setProfile(await api.unlinkRaceResult(profile.slug, resultId));
+      setNotice(`Removed "${raceName}" from your profile.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not unlink race result');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleConnectStrava = async () => {
     if (!profile) return;
     if (!stravaStatus?.configured) {
@@ -223,9 +245,15 @@ export function RunnerProfilePage() {
       {!profile.claimed && (
         <div className="flex flex-col gap-3 rounded-2xl border border-orange-200 bg-orange-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-bold text-neutral-900">Is this your runner profile?</p>
+            <p className="text-sm font-bold text-neutral-900">
+              {profile.hasPendingClaimByCurrentUser
+                ? 'Verification request pending review'
+                : 'Is this your runner profile?'}
+            </p>
             <p className="mt-0.5 text-xs text-neutral-600">
-              Verify with your race bib or runner ID to claim your results and manage your PRs.
+              {profile.hasPendingClaimByCurrentUser
+                ? 'Your manual verification request has been submitted. You can also verify instantly with a watch .GPX file or race bib.'
+                : 'Verify instantly with a watch .GPX file or race bib, or request manual review to claim your results and manage your PRs.'}
             </p>
           </div>
           <button
@@ -530,6 +558,18 @@ export function RunnerProfilePage() {
                         {item.pacePerKm ? `${item.pacePerKm} /km` : item.status.toUpperCase()}
                       </div>
                     </div>
+                    {isOwner && item.resultId && (
+                      <button
+                        type="button"
+                        aria-label="Not my result"
+                        title="Not my result"
+                        disabled={busy}
+                        onClick={() => void handleUnlinkResult(item.resultId!, item.raceName)}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl text-neutral-400 active:bg-neutral-100 active:text-red-600 disabled:opacity-40"
+                      >
+                        <Unlink className="h-4 w-4" />
+                      </button>
+                    )}
                     {item.finishTimeFormatted && (
                       <button
                         type="button"
@@ -618,33 +658,46 @@ export function RunnerProfilePage() {
                         {item.pacePerKm ? `${item.pacePerKm} /km` : '—'}
                       </td>
                       <td className="px-3 py-3 text-right">
-                        {item.finishTimeFormatted && (
-                          <button
-                            type="button"
-                            title="Share story card for this race"
-                            onClick={() =>
-                              setSharePayload({
-                                kind: 'race_finish',
-                                raceName: item.raceName,
-                                city: profile.city,
-                                dateIso: item.startDate,
-                                distanceLabel: item.distanceLabel,
-                                runnerName: profile.displayName,
-                                club: profile.club,
-                                finishTimeFormatted: item.finishTimeFormatted!,
-                                pacePerKm: item.pacePerKm,
-                                overallRank: item.overallRank,
-                                genderRank: item.genderRank,
-                                gender: profile.gender,
-                                category: item.category,
-                                shareUrl: `${window.location.origin}/races/${item.raceSlug}`,
-                              })
-                            }
-                            className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-[#FC4C02]"
-                          >
-                            <Share2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {isOwner && item.resultId && (
+                            <button
+                              type="button"
+                              title="Not my result — unlink from profile"
+                              disabled={busy}
+                              onClick={() => void handleUnlinkResult(item.resultId!, item.raceName)}
+                              className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                            >
+                              <Unlink className="h-4 w-4" />
+                            </button>
+                          )}
+                          {item.finishTimeFormatted && (
+                            <button
+                              type="button"
+                              title="Share story card for this race"
+                              onClick={() =>
+                                setSharePayload({
+                                  kind: 'race_finish',
+                                  raceName: item.raceName,
+                                  city: profile.city,
+                                  dateIso: item.startDate,
+                                  distanceLabel: item.distanceLabel,
+                                  runnerName: profile.displayName,
+                                  club: profile.club,
+                                  finishTimeFormatted: item.finishTimeFormatted!,
+                                  pacePerKm: item.pacePerKm,
+                                  overallRank: item.overallRank,
+                                  genderRank: item.genderRank,
+                                  gender: profile.gender,
+                                  category: item.category,
+                                  shareUrl: `${window.location.origin}/races/${item.raceSlug}`,
+                                })
+                              }
+                              className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-[#FC4C02]"
+                            >
+                              <Share2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -664,7 +717,12 @@ export function RunnerProfilePage() {
             setProfile(claimed);
             setShowClaimModal(false);
             await refreshMe();
-            setNotice('Profile verified and claimed! You can now edit your details, add PRs, and connect Strava.');
+            setNotice('Profile verified and claimed! You can now edit your details and manage your PRs.');
+          }}
+          onRequestSubmitted={(updated) => {
+            setProfile(updated);
+            setShowClaimModal(false);
+            setNotice('Verification request submitted for admin review.');
           }}
         />
       )}
@@ -1043,19 +1101,70 @@ function ClaimProfileModal({
   stravaConfigured,
   onClose,
   onClaimed,
+  onRequestSubmitted,
 }: {
   profile: RunnerProfile;
   stravaConfigured: boolean;
   onClose: () => void;
   onClaimed: (claimed: RunnerProfile) => Promise<void>;
+  onRequestSubmitted: (updated: RunnerProfile) => void;
 }) {
+  const hasRaceHistory = profile.raceHistory.length > 0;
   const hasOfficialBibs = profile.raceHistory.some(
     (h) => h.bibNumber !== null && h.bibNumber.trim() !== ''
   );
-  const [method, setMethod] = useState<'bib' | 'strava'>(stravaConfigured ? 'strava' : 'bib');
+  const [method, setMethod] = useState<'gpx' | 'bib' | 'manual' | 'strava'>(
+    hasRaceHistory ? 'gpx' : 'bib'
+  );
+  const [gpxFileName, setGpxFileName] = useState('');
+  const [gpxContent, setGpxContent] = useState('');
   const [bibOrId, setBibOrId] = useState('');
+  const [manualNote, setManualNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleGpxFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setError(null);
+    if (!file) {
+      setGpxFileName('');
+      setGpxContent('');
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.gpx')) {
+      setError('Please select a .gpx file exported from Garmin, Coros, Suunto, Polar, Apple Watch, or Strava.');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setError('GPX file is larger than 8 MB.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setGpxFileName(file.name);
+      setGpxContent(text);
+    } catch {
+      setError('Could not read the selected GPX file.');
+    }
+  };
+
+  const handleGpxSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!gpxContent) {
+      setError('Choose a .gpx activity file from one of the races on this profile.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const claimed = await api.claimRunnerWithGpx(profile.slug, gpxContent, gpxFileName);
+      await onClaimed(claimed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'GPX verification failed');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleBibSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1066,6 +1175,20 @@ function ClaimProfileModal({
       await onClaimed(claimed);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleManualSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.submitManualClaimRequest(profile.slug, manualNote);
+      onRequestSubmitted(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not submit request');
     } finally {
       setBusy(false);
     }
@@ -1082,6 +1205,13 @@ function ClaimProfileModal({
       setBusy(false);
     }
   };
+
+  const tabs: Array<{ key: 'gpx' | 'bib' | 'manual' | 'strava'; label: string }> = [
+    ...(hasRaceHistory ? [{ key: 'gpx' as const, label: 'Watch .GPX' }] : []),
+    { key: 'bib', label: 'Bib / ID' },
+    { key: 'manual', label: 'Review' },
+    ...(stravaConfigured ? [{ key: 'strava' as const, label: 'Strava' }] : []),
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[2px]">
@@ -1100,39 +1230,29 @@ function ClaimProfileModal({
           </button>
         </div>
 
-        {/* Method Tabs (show Strava tab only when configured on server) */}
-        {stravaConfigured && (
-          <div className="mt-4 grid grid-cols-2 rounded-xl bg-neutral-100 p-1">
+        {/* Method Tabs */}
+        <div
+          className="mt-4 grid gap-1 rounded-xl bg-neutral-100 p-1"
+          style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        >
+          {tabs.map((t) => (
             <button
+              key={t.key}
               type="button"
               onClick={() => {
-                setMethod('bib');
+                setMethod(t.key);
                 setError(null);
               }}
               className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                method === 'bib'
+                method === t.key
                   ? 'bg-white text-neutral-900 shadow-xs'
                   : 'text-neutral-500 hover:text-neutral-800'
               }`}
             >
-              Race Bib / Runner ID
+              {t.label}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMethod('strava');
-                setError(null);
-              }}
-              className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                method === 'strava'
-                  ? 'bg-white text-neutral-900 shadow-xs'
-                  : 'text-neutral-500 hover:text-neutral-800'
-              }`}
-            >
-              Strava GPS Match
-            </button>
-          </div>
-        )}
+          ))}
+        </div>
 
         {error && (
           <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -1140,7 +1260,48 @@ function ClaimProfileModal({
           </p>
         )}
 
-        {method === 'bib' ? (
+        {method === 'gpx' ? (
+          <form onSubmit={handleGpxSubmit} className="mt-4 space-y-3.5">
+            <p className="text-xs leading-relaxed text-neutral-600">
+              Upload a <strong>.gpx</strong> file exported from your GPS watch (Garmin, Coros,
+              Suunto, Polar, Apple Watch, or Strava) for any official race listed on this profile.
+              RunHub checks the date, GPS distance, and finish time automatically.
+            </p>
+
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-300 bg-neutral-50 px-4 py-5 text-center transition hover:border-[#FC4C02] hover:bg-orange-50/30">
+              <Upload className="h-5 w-5 text-[#FC4C02]" />
+              <span className="mt-2 text-xs font-bold text-neutral-900">
+                {gpxFileName || 'Choose .gpx activity file'}
+              </span>
+              <span className="mt-0.5 text-[11px] text-neutral-500">
+                Max 8 MB · Only GPS date, distance &amp; duration are verified
+              </span>
+              <input
+                type="file"
+                accept=".gpx,application/gpx+xml,text/xml"
+                onChange={(e) => void handleGpxFileChange(e)}
+                className="sr-only"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !gpxContent}
+                className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
+              >
+                {busy ? 'Verifying GPX...' : 'Verify & claim'}
+              </button>
+            </div>
+          </form>
+        ) : method === 'bib' ? (
           <form onSubmit={handleBibSubmit} className="mt-4 space-y-3.5">
             {hasOfficialBibs ? (
               <div>
@@ -1183,37 +1344,62 @@ function ClaimProfileModal({
               </button>
             </div>
           </form>
+        ) : method === 'manual' ? (
+          <form onSubmit={handleManualSubmit} className="mt-4 space-y-3.5">
+            <p className="text-xs leading-relaxed text-neutral-600">
+              Don&apos;t have a GPS watch file or bib number handy? Send a short verification note
+              (such as a link to your Strava/Garmin profile or race confirmation details) for an
+              admin to review.
+            </p>
+            <div>
+              <label className="text-xs font-semibold text-neutral-700">Verification details</label>
+              <textarea
+                required
+                rows={3}
+                maxLength={500}
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                placeholder="Share a profile link or race details to confirm ownership"
+                className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || profile.hasPendingClaimByCurrentUser}
+                className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
+              >
+                {profile.hasPendingClaimByCurrentUser
+                  ? 'Already requested'
+                  : busy
+                    ? 'Submitting...'
+                    : 'Submit request'}
+              </button>
+            </div>
+          </form>
         ) : (
           <div className="mt-4 space-y-4">
             <p className="text-xs leading-relaxed text-neutral-600">
               Connect your Strava account and RunHub will automatically verify a GPS-recorded run
-              matching the date and distance of one of this runner&apos;s official races (manual
-              Strava activities are excluded). Your Strava PRs will sync automatically too.
+              matching the date and distance of one of this runner&apos;s official races.
             </p>
-
-            {stravaConfigured ? (
-              <button
-                type="button"
-                onClick={() => void handleStravaClaim()}
-                disabled={busy}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FC4C02] py-2.5 text-sm font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                {busy ? 'Redirecting to Strava...' : 'Continue with Strava'}
-              </button>
-            ) : (
-              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-600">
-                Strava OAuth is not active on this server yet. Use the{' '}
-                <button
-                  type="button"
-                  onClick={() => setMethod('bib')}
-                  className="font-bold text-[#FC4C02] underline"
-                >
-                  Bib / 5kmrun ID
-                </button>{' '}
-                tab to verify instantly right now.
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => void handleStravaClaim()}
+              disabled={busy}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FC4C02] py-2.5 text-sm font-bold text-white transition hover:bg-[#E04300] disabled:opacity-60"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {busy ? 'Redirecting to Strava...' : 'Continue with Strava'}
+            </button>
           </div>
         )}
       </div>

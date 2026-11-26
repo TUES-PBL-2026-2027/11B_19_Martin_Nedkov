@@ -93,8 +93,8 @@ public class TimingService {
             }
 
             String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
-            Optional<Runner> existing = runnerRepository.findByNormalizedNameAndBirthYear(
-                    normalizedName, row.birthYear()
+            Optional<Runner> existing = runnerRepository.findBestMatch(
+                    normalizedName, row.gender(), row.birthYear()
             );
 
             Runner runner;

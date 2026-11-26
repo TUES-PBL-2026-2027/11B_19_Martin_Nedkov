@@ -1,14 +1,20 @@
 package bg.runscore.service;
 
 import bg.runscore.domain.auth.AuthenticatedUser;
+import bg.runscore.domain.claim.GpxClaimVerifier;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
+import bg.runscore.dto.ClaimRequestDto;
 import bg.runscore.dto.ClaimRunnerRequest;
 import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
+import bg.runscore.dto.GpxClaimRequest;
+import bg.runscore.dto.ManualClaimRequest;
+import bg.runscore.dto.ReviewClaimRequest;
+import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.RunnerPbDto;
 import bg.runscore.dto.RunnerProfileDto;
@@ -37,6 +43,18 @@ public class RunnerService {
         return runnerRepository.searchRunners(query, normalized).stream()
                 .map(this::toSummary)
                 .toList();
+    }
+
+    public RunnerDirectoryPageDto getDirectory(
+            String query,
+            String gender,
+            String city,
+            boolean claimedOnly,
+            int page,
+            int pageSize
+    ) {
+        String normalized = BulgarianTransliterator.normalizeName(query);
+        return runnerRepository.findDirectoryPage(query, normalized, gender, city, claimedOnly, page, pageSize);
     }
 
     @Transactional
@@ -89,16 +107,16 @@ public class RunnerService {
         boolean hasOfficialBibs = history.stream()
                 .anyMatch(h -> h.bibNumber() != null && !h.bibNumber().isBlank());
 
+        String proof = request != null ? request.bibOrFiveKmId() : null;
         if (hasOfficialBibs) {
-            String proof = request != null ? request.bibOrFiveKmId() : null;
             if (proof == null || proof.isBlank()) {
                 throw new IllegalArgumentException(
-                        "Enter your bib number or 5kmrun ID from an official race to verify this profile"
+                        "Enter your bib number or runner ID from an official race to verify this profile"
                 );
             }
             if (!matchesBibOrFiveKmId(proof, history)) {
                 throw new ForbiddenException(
-                        "Verification failed — that bib number or 5kmrun ID does not match any official race on this profile."
+                        "Verification failed — that bib number or runner ID does not match any official race on this profile."
                 );
             }
         }
@@ -107,7 +125,146 @@ public class RunnerService {
         if (!claimed) {
             throw new ForbiddenException("This runner profile has already been claimed");
         }
+        String summary = hasOfficialBibs ? "Matched official bib/ID: " + proof.trim() : "Claimed profile with no prior official bibs";
+        UUID claimId = runnerRepository.insertClaimRequest(
+                runner.getId(), actor.userId(), "bib_verify", "approved", summary, null
+        );
+        runnerRepository.rejectOtherPendingClaimsForRunner(runner.getId(), claimId, null);
         return getRunnerProfile(slug, actor.userId());
+    }
+
+    @Transactional
+    public RunnerProfileDto claimRunnerWithGpx(String slug, GpxClaimRequest request, AuthenticatedUser actor) {
+        Runner runner = findRunnerOrThrow(slug);
+
+        if (runner.isOwnedBy(actor.userId())) {
+            return getRunnerProfile(slug, actor.userId());
+        }
+        if (runner.isClaimed()) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+        if (runnerRepository.findByUserId(actor.userId()).isPresent()) {
+            throw new IllegalArgumentException("Your account is already linked to a runner profile");
+        }
+
+        List<RunnerHistoryDto> history = runnerRepository.findRaceHistory(runner.getId());
+        GpxClaimVerifier.GpxVerificationResult verification = GpxClaimVerifier.verifyAgainstHistory(
+                request.gpxContent(), history
+        );
+        if (!verification.matched()) {
+            throw new ForbiddenException(verification.message());
+        }
+
+        boolean claimed = runnerRepository.claimRunner(runner.getId(), actor.userId());
+        if (!claimed) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+
+        String fileLabel = request.fileName() != null && !request.fileName().isBlank()
+                ? request.fileName().trim() + " — "
+                : "";
+        UUID claimId = runnerRepository.insertClaimRequest(
+                runner.getId(),
+                actor.userId(),
+                "gpx_upload",
+                "approved",
+                fileLabel + verification.message(),
+                null
+        );
+        runnerRepository.rejectOtherPendingClaimsForRunner(runner.getId(), claimId, null);
+        return getRunnerProfile(slug, actor.userId());
+    }
+
+    @Transactional
+    public RunnerProfileDto submitManualClaimRequest(
+            String slug,
+            ManualClaimRequest request,
+            AuthenticatedUser actor
+    ) {
+        Runner runner = findRunnerOrThrow(slug);
+
+        if (runner.isOwnedBy(actor.userId())) {
+            return getRunnerProfile(slug, actor.userId());
+        }
+        if (runner.isClaimed()) {
+            throw new ForbiddenException("This runner profile has already been claimed");
+        }
+        if (runnerRepository.findByUserId(actor.userId()).isPresent()) {
+            throw new IllegalArgumentException("Your account is already linked to a runner profile");
+        }
+        if (runnerRepository.hasPendingClaimRequest(runner.getId(), actor.userId())) {
+            throw new IllegalArgumentException("You already have a pending verification request for this profile");
+        }
+
+        runnerRepository.insertClaimRequest(
+                runner.getId(),
+                actor.userId(),
+                "manual_review",
+                "pending",
+                request.note().trim(),
+                null
+        );
+        return getRunnerProfile(slug, actor.userId());
+    }
+
+    @Transactional
+    public RunnerProfileDto unlinkResultFromProfile(String slug, UUID resultId, AuthenticatedUser actor) {
+        Runner runner = findRunnerOrThrow(slug);
+        requireOwner(runner, actor);
+
+        String detachedSlug = BulgarianTransliterator.toSlug(runner.getFullName())
+                + "-other-" + UUID.randomUUID().toString().substring(0, 6);
+        Runner detached = runnerRepository.createRunner(
+                detachedSlug,
+                runner.getFullName(),
+                runner.getNormalizedName(),
+                runner.getGender(),
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+
+        boolean moved = runnerRepository.reassignResultToRunner(resultId, runner.getId(), detached.getId());
+        if (!moved) {
+            throw new ResourceNotFoundException("Race result not found on this profile: " + resultId);
+        }
+        return getRunnerProfile(slug, actor.userId());
+    }
+
+    public List<ClaimRequestDto> listClaimRequests(String status) {
+        return runnerRepository.findClaimRequests(status);
+    }
+
+    @Transactional
+    public ClaimRequestDto reviewClaimRequest(
+            UUID claimId,
+            ReviewClaimRequest request,
+            AuthenticatedUser reviewer
+    ) {
+        ClaimRequestDto existing = runnerRepository.findClaimRequestById(claimId)
+                .orElseThrow(() -> new ResourceNotFoundException("Claim request not found: " + claimId));
+        if (!"pending".equalsIgnoreCase(existing.status())) {
+            throw new IllegalArgumentException("This claim request has already been reviewed");
+        }
+
+        String note = blankToNull(request.reviewerNote());
+        if (request.approve()) {
+            if (runnerRepository.findByUserId(existing.userId()).isPresent()) {
+                throw new IllegalArgumentException("This user account is already linked to another runner profile");
+            }
+            boolean claimed = runnerRepository.claimRunner(existing.runnerId(), existing.userId());
+            if (!claimed) {
+                throw new ForbiddenException("This runner profile has already been claimed");
+            }
+            runnerRepository.updateClaimRequestStatus(claimId, "approved", note, reviewer.userId());
+            runnerRepository.rejectOtherPendingClaimsForRunner(existing.runnerId(), claimId, reviewer.userId());
+        } else {
+            runnerRepository.updateClaimRequestStatus(claimId, "rejected", note, reviewer.userId());
+        }
+
+        return runnerRepository.findClaimRequestById(claimId).orElseThrow();
     }
 
     public static boolean matchesBibOrFiveKmId(String rawInput, List<RunnerHistoryDto> history) {
@@ -155,6 +312,9 @@ public class RunnerService {
     public RunnerProfileDto getRunnerProfile(String slug, UUID viewerUserId) {
         Runner runner = findRunnerOrThrow(slug);
         boolean ownedByCurrentUser = runner.isOwnedBy(viewerUserId);
+        boolean hasPendingClaim = viewerUserId != null
+                && !runner.isClaimed()
+                && runnerRepository.hasPendingClaimRequest(runner.getId(), viewerUserId);
 
         List<RunnerPbDto> allPbs = new ArrayList<>();
         if (!runner.isHidden()) {
@@ -179,6 +339,7 @@ public class RunnerService {
                 runner.isHidden(),
                 runner.isClaimed(),
                 ownedByCurrentUser,
+                hasPendingClaim,
                 runner.isStravaConnected(),
                 runner.isHidden() ? null : runner.getStravaAthleteId(),
                 allPbs,
@@ -257,7 +418,9 @@ public class RunnerService {
                 runner.isHidden() ? null : runner.getBirthYear(),
                 runner.isHidden() ? null : runner.getCity(),
                 runner.getDisplayClub(),
-                runner.isHidden()
+                runner.isHidden(),
+                runner.isClaimed(),
+                0
         );
     }
 }

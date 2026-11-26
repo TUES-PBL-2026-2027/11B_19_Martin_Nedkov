@@ -10,6 +10,8 @@ public record RunnerSummaryDto(
         Integer birthYear,
         String city,
         String club,
-        boolean hidden
+        boolean hidden,
+        boolean claimed,
+        int racesCount
 ) {
 }
