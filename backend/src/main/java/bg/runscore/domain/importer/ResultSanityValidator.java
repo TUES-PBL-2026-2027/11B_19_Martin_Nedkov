@@ -15,10 +15,15 @@ public final class ResultSanityValidator {
 
     private static final List<String> NON_RUNNING_KEYWORDS = List.of(
             "bike", "e-bike", "ebike", "mtb", "cycling", "bicycle", "velo",
-            "вело", "колоезд", "маунтин байк", "downhill", "enduro", "xco", "xcm", "xsm",
-            "last ride", "duatlon", "duathlon", "дуатлон",
-            "triathlon", "триатлон", "aquathlon", "акватлон", "swimrun",
-            "relay", "щафета", "swim", "плув", "фитнес", "fitness",
+            "gran fondo", "medio fondo", "giro", "gravel", "brevet", "бревет",
+            "вело", "колоезд", "колокрос", "cyclocross", "маунтин байк", "байк", "баик",
+            "downhill", "enduro", "xco", "xcm", "xsm", "last ride",
+            "duatlon", "duathlon", "дуатлон",
+            "triathlon", "триатлон", "tri legend", "aquathlon", "акватлон", "swimrun",
+            "олимпийска дистанция", "спринтова дистанция",
+            "ски и дъски", "snowboard", "сноуборд", "ски алпиниз",
+            "relay", "щафета", "shhafeta", "swim", "плув",
+            "уличен фитнес", "street fitness", "фитнес", "fitness",
             "canicross", "каникрос", "dog", "поход", "hike"
     );
 
@@ -47,9 +52,10 @@ public final class ResultSanityValidator {
                 return true;
             }
         }
-        // Catch standalone "DH" (Downhill MTB) and "Tri" (Triathlon) tokens without hitting words like "marathon" or "trial"
+        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", and "Tri" (Triathlon) tokens
         for (String token : NON_LETTER_DIGIT.split(lower)) {
-            if (token.equals("dh") || token.equals("tri") || token.endsWith("tri") && token.length() >= 6 && !token.contains("trail")) {
+            if (token.equals("dh") || token.equals("uci") || token.equals("ski") || token.equals("ски")
+                    || token.equals("tri") || (token.endsWith("tri") && token.length() >= 6 && !token.contains("trail"))) {
                 return true;
             }
         }

@@ -64,10 +64,17 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
     private static final Pattern ROUTE_LINK_PATTERN = Pattern.compile(
-            "href=\"(https://tracksport\\.live/r/[^\"]+/route/([^\"]+))\"",
-            Pattern.CASE_INSENSITIVE
+            "<a[^>]+href=\"(https://tracksport\\.live/r/[^\"]+/route/([^\"]+))\"[^>]*>(.*?)</a>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
-    private static final Pattern KM_NUMBER = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*k(?:m)?\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern KM_NUMBER = Pattern.compile(
+            "(\\d+(?:[.,]\\d+)?)\\s*(?:km|км|k)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    private static final Pattern METER_NUMBER = Pattern.compile(
+            "\\b(\\d{3,4})\\s*(?:m|м)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
     private static final DateTimeFormatter EN_DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
     private final HttpClient httpClient;
@@ -174,6 +181,8 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             if (startDate == null) continue;
 
             String organizer = clean(extractGroup(body, ORGANIZER_PATTERN));
+            if (ResultSanityValidator.hasNonRunningSportKeyword(organizer)) continue;
+            if (isCyclingClubOrganizer(organizer) && !ResultSanityValidator.hasExplicitRunningKeyword(title)) continue;
             String location = clean(extractGroup(body, LOCATION_PATTERN));
             String city = extractCity(location);
             RaceSurface surface = detectSurface(title + " " + organizer);
@@ -214,33 +223,8 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         if (eventResultsHtml == null) {
             return race;
         }
-
-        Map<String, DiscoveredRace.DiscoveredDistance> routeDistances = new LinkedHashMap<>();
-        Matcher rm = ROUTE_LINK_PATTERN.matcher(eventResultsHtml);
-        while (rm.find() && routeDistances.size() < 4) {
-            String routeUrl = rm.group(1).trim();
-            String routeSlug = rm.group(2).toLowerCase();
-            if (ResultSanityValidator.isNonRunningRoute(routeSlug)) {
-                continue;
-            }
-            Matcher kmMatcher = KM_NUMBER.matcher(routeSlug.replace('-', ' '));
-            BigDecimal km = kmMatcher.find()
-                    ? new BigDecimal(kmMatcher.group(1).replace(',', '.'))
-                    : (race.distances().isEmpty() ? new BigDecimal("10.00") : race.distances().get(0).distanceKm());
-            if (km.compareTo(BigDecimal.ZERO) <= 0) continue;
-
-            String label = km.stripTrailingZeros().toPlainString() + " km";
-            int estimatedElev = race.surface() == RaceSurface.TRAIL
-                    ? (int) Math.round(km.doubleValue() * 35)
-                    : race.surface() == RaceSurface.CROSS_COUNTRY
-                        ? (int) Math.round(km.doubleValue() * 14)
-                        : (int) Math.round(km.doubleValue() * 6);
-            routeDistances.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(
-                    label, km, estimatedElev, "tracksport-live", routeUrl
-            ));
-        }
-
-        if (routeDistances.isEmpty()) {
+        List<DiscoveredRace.DiscoveredDistance> parsed = parseResultRoutesHtml(race, eventResultsHtml);
+        if (parsed.isEmpty()) {
             return race;
         }
         return new DiscoveredRace(
@@ -255,8 +239,123 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                 race.websiteUrl(),
                 race.registrationUrl(),
                 race.timingSourceUrl(),
-                new ArrayList<>(routeDistances.values())
+                parsed
         );
+    }
+
+    public List<DiscoveredRace.DiscoveredDistance> parseResultRoutesHtml(DiscoveredRace race, String eventResultsHtml) {
+        // First collect the best human-readable anchor text per unique route URL (skipping "Покажи всички")
+        Map<String, String> routeSlugByUrl = new LinkedHashMap<>();
+        Map<String, String> routeTextByUrl = new LinkedHashMap<>();
+        Matcher rm = ROUTE_LINK_PATTERN.matcher(eventResultsHtml);
+        while (rm.find()) {
+            String routeUrl = rm.group(1).trim();
+            String routeSlug = rm.group(2).toLowerCase(Locale.ROOT);
+            String anchorText = clean(rm.group(3));
+            routeSlugByUrl.putIfAbsent(routeUrl, routeSlug);
+            String existingText = routeTextByUrl.get(routeUrl);
+            boolean isGeneric = anchorText.isBlank()
+                    || anchorText.toLowerCase(Locale.ROOT).contains("покажи всички")
+                    || anchorText.toLowerCase(Locale.ROOT).contains("show all");
+            if (!isGeneric && (existingText == null || existingText.isBlank())) {
+                routeTextByUrl.put(routeUrl, anchorText);
+            }
+        }
+
+        Map<String, DiscoveredRace.DiscoveredDistance> routeDistances = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : routeSlugByUrl.entrySet()) {
+            if (routeDistances.size() >= 6) break;
+            String routeUrl = entry.getKey();
+            String routeSlug = entry.getValue();
+            String routeText = routeTextByUrl.getOrDefault(routeUrl, "");
+
+            if (ResultSanityValidator.isNonRunningRoute(routeSlug)
+                    || ResultSanityValidator.isNonRunningRoute(routeText)) {
+                continue;
+            }
+
+            BigDecimal km = parseRouteDistanceKm(routeText, routeSlug, race);
+            if (km == null || km.compareTo(new BigDecimal("0.4")) < 0 || km.compareTo(new BigDecimal("250")) > 0) {
+                continue;
+            }
+
+            String label = km.stripTrailingZeros().toPlainString() + " km";
+            int estimatedElev = race.surface() == RaceSurface.TRAIL
+                    ? (int) Math.round(km.doubleValue() * 35)
+                    : race.surface() == RaceSurface.CROSS_COUNTRY
+                        ? (int) Math.round(km.doubleValue() * 14)
+                        : (int) Math.round(km.doubleValue() * 6);
+            routeDistances.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(
+                    label, km, estimatedElev, "tracksport-live", routeUrl
+            ));
+        }
+
+        return new ArrayList<>(routeDistances.values());
+    }
+
+    private BigDecimal parseRouteDistanceKm(String routeText, String routeSlug, DiscoveredRace race) {
+        // 1. Always prefer the visible anchor text (e.g. "Полумаратон 21.1 km", "Маратон 42.2 км")
+        BigDecimal fromText = extractKmFromLabel(routeText);
+        if (fromText != null) {
+            return fromText;
+        }
+        // 2. Fallback to URL slug, correcting Tracksport's dot-stripped decimal slugs (211-km -> 21.1, 422-km -> 42.2, 1055-km -> 10.55)
+        String spacedSlug = routeSlug.replace('-', ' ');
+        BigDecimal fromSlug = extractKmFromLabel(spacedSlug);
+        if (fromSlug != null) {
+            double val = fromSlug.doubleValue();
+            if (val == 211.0) return new BigDecimal("21.1");
+            if (val == 422.0) return new BigDecimal("42.2");
+            if (val == 1055.0) return new BigDecimal("10.55");
+            if (val == 1609.0) return new BigDecimal("1.61");
+            if (val > 250.0) return null;
+            return fromSlug;
+        }
+        return race.distances().isEmpty() ? new BigDecimal("10.00") : race.distances().get(0).distanceKm();
+    }
+
+    private BigDecimal extractKmFromLabel(String text) {
+        if (text == null || text.isBlank()) return null;
+        String lower = text.toLowerCase(Locale.ROOT);
+        Matcher kmMatcher = KM_NUMBER.matcher(lower);
+        if (kmMatcher.find()) {
+            try {
+                BigDecimal val = new BigDecimal(kmMatcher.group(1).replace(',', '.'));
+                if (val.compareTo(BigDecimal.ZERO) > 0) return val;
+            } catch (NumberFormatException ignored) {
+                // try fallbacks
+            }
+        }
+        if (lower.contains("четвърт маратон") || lower.contains("quarter marathon")) {
+            return new BigDecimal("10.55");
+        }
+        if (lower.contains("полумаратон") || lower.contains("half marathon")) {
+            return new BigDecimal("21.1");
+        }
+        if (lower.contains("маратон") || lower.contains("marathon")) {
+            return new BigDecimal("42.2");
+        }
+        if (lower.contains("1 миля") || lower.contains("1 mile")) {
+            return new BigDecimal("1.61");
+        }
+        Matcher mMatcher = METER_NUMBER.matcher(lower);
+        if (mMatcher.find()) {
+            try {
+                double meters = Double.parseDouble(mMatcher.group(1));
+                if (meters >= 400 && meters <= 10000) {
+                    return BigDecimal.valueOf(Math.round(meters / 10.0) / 100.0);
+                }
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private boolean isCyclingClubOrganizer(String organizer) {
+        if (organizer == null || organizer.isBlank()) return false;
+        String lower = organizer.toLowerCase(Locale.ROOT).trim();
+        return lower.startsWith("кк ") || lower.startsWith("вк ") || lower.contains("колоездачен");
     }
 
     private boolean isRunningEvent(String title) {

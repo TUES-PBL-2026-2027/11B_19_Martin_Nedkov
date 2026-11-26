@@ -4,7 +4,9 @@ import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.discovery.KalendarByaganeDiscoverySource;
 import bg.runscore.domain.discovery.RaceTimingBgDiscoverySource;
 import bg.runscore.domain.discovery.RaceTrackingDiscoverySource;
+import bg.runscore.domain.discovery.TracksportCalendarDiscoverySource;
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
@@ -265,5 +267,41 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(rows.get(0).gender()).isEqualTo(Gender.M);
         assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("02:10:35");
         assertThat(rows.get(1).gender()).isEqualTo(Gender.F);
+    }
+
+    @Test
+    void rejectsGranFondoCyclingAndParsesTracksportDecimalDistancesFromAnchorText() {
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Gran Fondo 2026")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Giro di Lyaskovets Kids Race")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("TRI Legend Batak 2026")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("ДЛШ КОЛОКРОС, КУПА ДОЛЧИНИ")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Ски и дъски 2027 - Мальовица")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("UCI MEN 40-44")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("12-ти Маратон на приятелството Плевен 2026")).isFalse();
+
+        TracksportCalendarDiscoverySource ts = new TracksportCalendarDiscoverySource();
+        DiscoveredRace stub = new DiscoveredRace(
+                "ts12thplevenfriendshipmarathon2026",
+                "12-ти Маратон на приятелството Плевен 2026",
+                "Pleven",
+                "Pleven",
+                java.time.OffsetDateTime.parse("2026-05-17T09:00:00+03:00"),
+                RaceSurface.ROAD,
+                RaceStatus.COMPLETED,
+                "Pleven Marathon",
+                "https://tracksport.live/r/12th-pleven-friendship-marathon-2026",
+                null,
+                null,
+                List.of()
+        );
+        String html = """
+                <a href="https://tracksport.live/r/12th-pleven-friendship-marathon-2026/route/maraton-422-km-7">Маратон 42.2 км</a>
+                <a href="https://tracksport.live/r/12th-pleven-friendship-marathon-2026/route/polumaraton-211-km-4">Полумаратон 21.1 km</a>
+                <a href="https://tracksport.live/r/12th-pleven-friendship-marathon-2026/route/1055-km">Четвърт маратон 10.5...</a>
+                <a href="https://tracksport.live/r/12th-pleven-friendship-marathon-2026/route/shhafeta-2-x-1055-km-4">Щафета 2 х 10.55 км</a>
+                """;
+        List<DiscoveredRace.DiscoveredDistance> dists = ts.parseResultRoutesHtml(stub, html);
+        assertThat(dists).extracting(DiscoveredRace.DiscoveredDistance::label)
+                .containsExactly("42.2 km", "21.1 km", "10.55 km");
     }
 }

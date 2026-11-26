@@ -104,6 +104,26 @@ public class TimingService {
         int resultsUpserted = 0;
         int skippedImplausible = 0;
 
+        // Batch sanity circuit breaker: if >50% of finished rows fail running sanity checks
+        // (e.g. a disguised cycling / Gran Fondo race or a 10x-misparsed distance), abort the
+        // entire batch rather than polluting the leaderboard with only the slowest tail riders!
+        int totalFinishedInBatch = 0;
+        int rejectedFinishedInBatch = 0;
+        for (ParsedResultRow row : rows) {
+            if (row.finishTime() != null) {
+                totalFinishedInBatch++;
+                if (ResultSanityValidator.isNonRunningRoute(row.category())
+                        || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
+                    rejectedFinishedInBatch++;
+                }
+            }
+        }
+        if (totalFinishedInBatch >= 10 && rejectedFinishedInBatch * 2 > totalFinishedInBatch) {
+            log.warn("[SanityGate] Aborting batch for {} ({} km): {}/{} finished rows failed running sanity checks (likely cycling/non-running or wrong distance).",
+                    raceSlug, distanceKm, rejectedFinishedInBatch, totalFinishedInBatch);
+            return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
+        }
+
         for (ParsedResultRow row : rows) {
             if (ResultSanityValidator.isNonRunningRoute(row.category())
                     || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
