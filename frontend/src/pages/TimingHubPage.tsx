@@ -326,6 +326,23 @@ export function TimingHubPage() {
     }
   };
 
+  const handlePdfFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedSlug || !csvDistanceId) return;
+    setBusy(true);
+    setError(null);
+    setImportResult(null);
+    try {
+      const result = await api.importPdf(selectedSlug, csvDistanceId, file);
+      setImportResult(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF import failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectedProvider = providers.find((p) => p.providerKey === newProviderKey);
 
   if (!canManageRaces) {
@@ -402,7 +419,7 @@ export function TimingHubPage() {
               tab === 'csv' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500 hover:text-neutral-900'
             }`}
           >
-            <Upload className="h-3.5 w-3.5 text-[#FC4C02]" /> CSV Upload
+            <Upload className="h-3.5 w-3.5 text-[#FC4C02]" /> CSV / PDF Upload
           </button>
           <button
             type="button"
@@ -883,18 +900,31 @@ export function TimingHubPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-extrabold text-neutral-900">Upload Race Results (CSV)</h2>
+              <h2 className="text-base font-extrabold text-neutral-900">Upload Race Results (CSV or PDF)</h2>
               <p className="text-xs text-neutral-500">
-                Columns: <code>bib,name,gender,birth_year,club,category,time,status</code>
+                Upload an official <code>.pdf</code> results protocol directly, or paste/upload <code>.csv</code> columns: <code>bib,name,gender,birth_year,club,category,time,status</code>
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setCsvContent(SAMPLE_CSV)}
-              className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
-            >
-              Load sample CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#FC4C02] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#E04300]">
+                <Upload className="h-3.5 w-3.5" />
+                {busy ? 'Importing...' : 'Import PDF Results'}
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  disabled={busy || !csvDistanceId}
+                  onChange={(e) => void handlePdfFileUpload(e)}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setCsvContent(SAMPLE_CSV)}
+                className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+              >
+                Load sample CSV
+              </button>
+            </div>
           </div>
 
           {importResult && (

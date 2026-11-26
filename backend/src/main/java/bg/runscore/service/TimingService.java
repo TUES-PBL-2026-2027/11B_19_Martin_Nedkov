@@ -1,6 +1,7 @@
 package bg.runscore.service;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.PdfTimingImporter;
 import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.importer.TimingImporter;
 import bg.runscore.domain.model.Checkpoint;
@@ -42,17 +43,20 @@ public class TimingService {
     private final RunnerRepository runnerRepository;
     private final ResultRepository resultRepository;
     private final List<TimingImporter> importers;
+    private final PdfTimingImporter pdfTimingImporter;
 
     public TimingService(
             RaceRepository raceRepository,
             RunnerRepository runnerRepository,
             ResultRepository resultRepository,
-            List<TimingImporter> importers
+            List<TimingImporter> importers,
+            PdfTimingImporter pdfTimingImporter
     ) {
         this.raceRepository = raceRepository;
         this.runnerRepository = runnerRepository;
         this.resultRepository = resultRepository;
         this.importers = importers;
+        this.pdfTimingImporter = pdfTimingImporter;
     }
 
     @Transactional
@@ -72,6 +76,21 @@ public class TimingService {
                 .orElseThrow(() -> new IllegalStateException("No CSV TimingImporter registered"));
 
         List<ParsedResultRow> rows = importer.parse(request.csvContent());
+        return importParsedRows(raceSlug, distance.getId(), rows);
+    }
+
+    @Transactional
+    public ImportCsvResponse importPdfResults(String raceSlug, UUID raceDistanceId, byte[] pdfBytes) {
+        Race race = raceRepository.findBySlug(raceSlug)
+                .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + raceSlug));
+
+        RaceDistance distance = raceRepository.findDistanceById(raceDistanceId)
+                .filter(d -> d.getRaceId().equals(race.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Distance not found for race " + raceSlug + ": " + raceDistanceId
+                ));
+
+        List<ParsedResultRow> rows = pdfTimingImporter.parsePdfBytes(pdfBytes);
         return importParsedRows(raceSlug, distance.getId(), rows);
     }
 

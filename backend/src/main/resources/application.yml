@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: runscore-bg-backend
+  servlet:
+    multipart:
+      max-file-size: 16MB
+      max-request-size: 16MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5433}/${POSTGRES_DB:runscore_bg}?sslmode=${POSTGRES_SSLMODE:prefer}}
     username: ${POSTGRES_USER:runscore}

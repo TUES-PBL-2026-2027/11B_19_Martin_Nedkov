@@ -1,0 +1,206 @@
+package bg.runscore.domain.importer;
+
+import bg.runscore.domain.model.Gender;
+import bg.runscore.domain.model.RaceTime;
+import bg.runscore.domain.model.ResultStatus;
+import bg.runscore.domain.transliteration.BulgarianTransliterator;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Parses official race result PDFs (БФЛА track/cross-country protocols, municipal marathons,
+ * timing exports) using Apache PDFBox at zero external/AI cost.
+ */
+@Component
+public class PdfTimingImporter {
+
+    private static final int MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB safety guard
+
+    private static final Pattern TIME_TOKEN = Pattern.compile(
+            "(?<![+\\-\\d:])(\\d{1,2}:\\d{2}(?::\\d{2})?(?:[.,]\\d{1,3})?)(?![\\d:])"
+    );
+    private static final Pattern YEAR_TOKEN = Pattern.compile("\\b(19[3-9]\\d|20[0-2]\\d)\\b");
+    private static final Pattern GENDER_TOKEN = Pattern.compile(
+            "(?:^|\\s)(M|F|W|М|Ж|MALE|FEMALE|MEN|WOMEN|МЪЖЕ|ЖЕНИ)(?:$|\\s)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    private static final Pattern LEADING_NUMBERS = Pattern.compile("^\\s*(\\d{1,5})\\.?\\s+(?:(\\d{1,6})\\s+)?(.*)$");
+    private static final Pattern NAME_PAIR = Pattern.compile(
+            "([\\p{L}][\\p{L}'\\-]{1,}(?:\\s+[\\p{L}][\\p{L}'\\-]{1,}){1,2})"
+    );
+
+    public List<ParsedResultRow> parsePdfBytes(byte[] pdfBytes) {
+        if (pdfBytes == null || pdfBytes.length == 0) {
+            throw new IllegalArgumentException("Uploaded PDF file is empty");
+        }
+        if (pdfBytes.length > MAX_PDF_BYTES) {
+            throw new IllegalArgumentException("PDF file exceeds the 15 MB limit");
+        }
+
+        String extractedText;
+        try (PDDocument document = Loader.loadPDF(pdfBytes)) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            extractedText = stripper.getText(document);
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Could not read PDF file: " + ex.getMessage(), ex);
+        }
+
+        return parseExtractedText(extractedText);
+    }
+
+    public List<ParsedResultRow> parseExtractedText(String text) {
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("No readable text found in PDF (scanned image PDFs need OCR first)");
+        }
+
+        List<ParsedResultRow> rows = new ArrayList<>();
+        Set<String> seenRunners = new HashSet<>();
+        Set<String> seenBibs = new HashSet<>();
+        Gender sectionGender = Gender.OTHER;
+
+        String[] lines = text.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String line = rawLine.replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
+            if (line.length() < 8) {
+                continue;
+            }
+
+            String lowerLine = line.toLowerCase(Locale.ROOT);
+            if (!TIME_TOKEN.matcher(line).find()) {
+                if (lowerLine.contains("жени") || lowerLine.contains("women") || lowerLine.contains("female")) {
+                    sectionGender = Gender.F;
+                } else if (lowerLine.contains("мъже") || lowerLine.contains("men") || lowerLine.contains("male")) {
+                    sectionGender = Gender.M;
+                }
+                continue;
+            }
+
+            // Skip header/footer metadata lines
+            if (lowerLine.startsWith("page ") || lowerLine.startsWith("стр.") || lowerLine.contains("printed ")) {
+                continue;
+            }
+
+            // Extract finish time (prefer the first HH:MM:SS or MM:SS time token that is not a +gap)
+            List<RaceTime> foundTimes = new ArrayList<>();
+            Matcher tm = TIME_TOKEN.matcher(line);
+            int firstTimeStart = -1;
+            while (tm.find()) {
+                String token = tm.group(1);
+                // Ignore pace tokens like "4:12 /km"
+                String after = line.substring(tm.end()).trim().toLowerCase(Locale.ROOT);
+                if (after.startsWith("/km") || after.startsWith("/км") || after.startsWith("min/km")) {
+                    continue;
+                }
+                try {
+                    RaceTime parsed = RaceTime.parse(token);
+                    if (parsed.toMillis() > 0) {
+                        if (firstTimeStart < 0) firstTimeStart = tm.start();
+                        foundTimes.add(parsed);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // ignore invalid clock patterns
+                }
+            }
+            if (foundTimes.isEmpty()) {
+                continue;
+            }
+            // Prefer chip/net time if two finish times exist (gun + chip), otherwise first valid time
+            RaceTime finishTime = foundTimes.size() >= 2 ? foundTimes.get(foundTimes.size() - 1) : foundTimes.get(0);
+
+            String beforeTime = firstTimeStart > 0 ? line.substring(0, firstTimeStart).trim() : line;
+            String bib = null;
+            String remainder = beforeTime;
+
+            Matcher lm = LEADING_NUMBERS.matcher(beforeTime);
+            if (lm.matches()) {
+                String firstNum = lm.group(1);
+                String secondNum = lm.group(2);
+                remainder = lm.group(3).trim();
+                bib = secondNum != null ? secondNum : firstNum;
+            }
+
+            // Extract birth year if present (preserve column boundary with '|')
+            Integer birthYear = null;
+            Matcher ym = YEAR_TOKEN.matcher(remainder);
+            if (ym.find()) {
+                birthYear = Integer.parseInt(ym.group(1));
+                remainder = (remainder.substring(0, ym.start()) + " | " + remainder.substring(ym.end())).trim();
+            }
+
+            // Extract gender token if present (preserve column boundary with '|')
+            Gender gender = sectionGender;
+            Matcher gm = GENDER_TOKEN.matcher(remainder);
+            if (gm.find()) {
+                gender = parseGender(gm.group(1));
+                remainder = (remainder.substring(0, gm.start()) + " | " + remainder.substring(gm.end())).trim();
+            }
+
+            // Extract athlete name (2–3 word alphabetic sequence within a single column)
+            Matcher nm = NAME_PAIR.matcher(remainder);
+            if (!nm.find()) {
+                continue;
+            }
+            String fullName = nm.group(1).replaceAll("\\s+", " ").trim();
+            String normalized = BulgarianTransliterator.normalizeName(fullName);
+            if (normalized.isEmpty() || !seenRunners.add(normalized)) {
+                continue;
+            }
+
+            // Anything meaningful after the name is likely club/team
+            String afterName = remainder.substring(nm.end())
+                    .replace("|", " ")
+                    .replaceAll("^[^\\p{L}\\p{Nd}]+", "")
+                    .replaceAll("\\s+", " ")
+                    .trim();
+            String club = null;
+            if (afterName.length() >= 2 && afterName.length() <= 60 && !afterName.matches("^[A-Z]{2,3}$")) {
+                club = afterName;
+            }
+
+            String safeBib = (bib != null && !bib.isBlank() && seenBibs.add(bib)) ? bib : null;
+
+            rows.add(new ParsedResultRow(
+                    safeBib,
+                    fullName,
+                    gender,
+                    birthYear,
+                    club,
+                    gender.getDbValue(),
+                    ResultStatus.FINISHED,
+                    finishTime
+            ));
+        }
+
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Could not detect any runner result rows in this PDF. Ensure it contains selectable text with names and finish times."
+            );
+        }
+        return rows;
+    }
+
+    private Gender parseGender(String token) {
+        String lower = token.trim().toLowerCase(Locale.ROOT);
+        if (lower.equals("f") || lower.equals("w") || lower.equals("ж")
+                || lower.equals("female") || lower.equals("women") || lower.equals("жени")) {
+            return Gender.F;
+        }
+        if (lower.equals("m") || lower.equals("м")
+                || lower.equals("male") || lower.equals("men") || lower.equals("мъже")) {
+            return Gender.M;
+        }
+        return Gender.OTHER;
+    }
+}

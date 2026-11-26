@@ -368,6 +368,35 @@ export const api = {
     });
   },
 
+  async importPdf(slug: string, raceDistanceId: string, file: File): Promise<ImportCsvResponse> {
+    const token = getStoredToken();
+    const form = new FormData();
+    form.append('file', file);
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch(
+      `${API_BASE}/api/timing/races/${encodeURIComponent(slug)}/import-pdf?raceDistanceId=${encodeURIComponent(raceDistanceId)}`,
+      {
+        method: 'POST',
+        headers,
+        body: form,
+      }
+    );
+    if (!res.ok) {
+      let message = `PDF import failed (${res.status})`;
+      try {
+        const err = (await res.json()) as { message?: string };
+        if (err.message) message = err.message;
+      } catch {
+        // keep default
+      }
+      throw new Error(message);
+    }
+    return (await res.json()) as ImportCsvResponse;
+  },
+
   recordSplit(
     slug: string,
     checkpointId: string,
