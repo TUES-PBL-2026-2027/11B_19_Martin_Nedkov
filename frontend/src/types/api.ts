@@ -272,3 +272,18 @@ export interface DiscoveryResponse {
   finishersImported: number;
   sourceSummaries: string[];
 }
+
+export interface BackfillStatus {
+  running: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
+  yearsBack: number;
+  currentSource: string | null;
+  sourcesCompleted: number;
+  totalSources: number;
+  racesDiscovered: number;
+  distancesSynced: number;
+  finishersImported: number;
+  sourceSummaries: string[];
+  errorMessage: string | null;
+}

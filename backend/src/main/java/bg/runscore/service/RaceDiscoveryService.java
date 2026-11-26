@@ -3,6 +3,7 @@ package bg.runscore.service;
 import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.discovery.RaceDiscoverySource;
 import bg.runscore.domain.model.RaceStatus;
+import bg.runscore.dto.BackfillStatusDto;
 import bg.runscore.dto.CreateSyncSourceRequest;
 import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncRunDto;
@@ -12,10 +13,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Orchestrates automated Bulgarian race calendar & result discovery across all
@@ -30,6 +34,9 @@ public class RaceDiscoveryService {
     private final RaceRepository raceRepository;
     private final SyncOrchestratorService syncOrchestratorService;
 
+    private final AtomicBoolean backfillRunning = new AtomicBoolean(false);
+    private volatile BackfillStatusDto latestBackfillStatus = BackfillStatusDto.idle();
+
     public RaceDiscoveryService(
             List<RaceDiscoverySource> discoverySources,
             RaceRepository raceRepository,
@@ -41,7 +48,7 @@ public class RaceDiscoveryService {
     }
 
     public DiscoveryResponseDto discoverAndSyncAll(int maxEventsPerSource, boolean syncResultsNow, String triggerType) {
-        return runDiscovery(false, 1, maxEventsPerSource, syncResultsNow, triggerType);
+        return runDiscovery(false, 1, maxEventsPerSource, syncResultsNow, triggerType, false, null);
     }
 
     public DiscoveryResponseDto backfillArchive(
@@ -50,7 +57,95 @@ public class RaceDiscoveryService {
             boolean syncResultsNow,
             String triggerType
     ) {
-        return runDiscovery(true, yearsBack, maxEventsPerSource, syncResultsNow, triggerType);
+        return runDiscovery(true, yearsBack, maxEventsPerSource, syncResultsNow, triggerType, false, null);
+    }
+
+    public BackfillStatusDto getBackfillStatus() {
+        return latestBackfillStatus;
+    }
+
+    /**
+     * Starts a 3-year historical archive backfill asynchronously on a background thread
+     * so the HTTP request returns immediately (avoiding reverse-proxy timeouts) while
+     * updating {@link #getBackfillStatus()} continuously.
+     */
+    public BackfillStatusDto startAsyncBackfill(
+            int yearsBack,
+            int maxEventsPerSource,
+            boolean syncResultsNow,
+            String triggerType
+    ) {
+        if (!backfillRunning.compareAndSet(false, true)) {
+            return latestBackfillStatus;
+        }
+
+        OffsetDateTime startedAt = OffsetDateTime.now();
+        BackfillStatusDto initial = new BackfillStatusDto(
+                true,
+                startedAt,
+                null,
+                yearsBack,
+                "Initializing archive scan...",
+                0,
+                discoverySources.size(),
+                0,
+                0,
+                0,
+                List.of(),
+                null
+        );
+        latestBackfillStatus = initial;
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                DiscoveryResponseDto result = runDiscovery(
+                        true,
+                        yearsBack,
+                        maxEventsPerSource,
+                        syncResultsNow,
+                        triggerType,
+                        true,
+                        startedAt
+                );
+                latestBackfillStatus = new BackfillStatusDto(
+                        false,
+                        startedAt,
+                        OffsetDateTime.now(),
+                        yearsBack,
+                        null,
+                        discoverySources.size(),
+                        discoverySources.size(),
+                        result.racesDiscovered(),
+                        result.distancesSynced(),
+                        result.finishersImported(),
+                        List.copyOf(result.sourceSummaries()),
+                        null
+                );
+                log.info("[Backfill] Completed {}-year archive backfill: {} races, {} distances, {} finishers.",
+                        yearsBack, result.racesDiscovered(), result.distancesSynced(), result.finishersImported());
+            } catch (Exception ex) {
+                log.warn("[Backfill] Historical archive backfill failed: {}", ex.getMessage(), ex);
+                BackfillStatusDto prev = latestBackfillStatus;
+                latestBackfillStatus = new BackfillStatusDto(
+                        false,
+                        startedAt,
+                        OffsetDateTime.now(),
+                        yearsBack,
+                        null,
+                        prev.sourcesCompleted(),
+                        discoverySources.size(),
+                        prev.racesDiscovered(),
+                        prev.distancesSynced(),
+                        prev.finishersImported(),
+                        prev.sourceSummaries(),
+                        ex.getMessage() != null ? ex.getMessage() : "Backfill failed"
+                );
+            } finally {
+                backfillRunning.set(false);
+            }
+        });
+
+        return initial;
     }
 
     private DiscoveryResponseDto runDiscovery(
@@ -58,14 +153,34 @@ public class RaceDiscoveryService {
             int yearsBack,
             int maxEventsPerSource,
             boolean syncResultsNow,
-            String triggerType
+            String triggerType,
+            boolean trackBackfillProgress,
+            OffsetDateTime backfillStartedAt
     ) {
         int totalRaces = 0;
         int totalDistances = 0;
         int totalFinishers = 0;
+        int sourcesCompleted = 0;
         List<String> summaries = new ArrayList<>();
 
         for (RaceDiscoverySource source : discoverySources) {
+            if (trackBackfillProgress) {
+                latestBackfillStatus = new BackfillStatusDto(
+                        true,
+                        backfillStartedAt,
+                        null,
+                        yearsBack,
+                        "Scanning " + source.getDisplayName() + "...",
+                        sourcesCompleted,
+                        discoverySources.size(),
+                        totalRaces,
+                        totalDistances,
+                        totalFinishers,
+                        List.copyOf(summaries),
+                        null
+                );
+            }
+
             try {
                 List<DiscoveredRace> discoveredRaces = historicalArchive
                         ? source.discoverHistoricalArchive(yearsBack, maxEventsPerSource)
@@ -107,16 +222,51 @@ public class RaceDiscoveryService {
                             }
                         }
                     }
+
+                    if (trackBackfillProgress && (sourceRaces == 1 || sourceRaces % 5 == 0)) {
+                        latestBackfillStatus = new BackfillStatusDto(
+                                true,
+                                backfillStartedAt,
+                                null,
+                                yearsBack,
+                                source.getDisplayName() + " (" + sourceRaces + "/" + discoveredRaces.size() + ")",
+                                sourcesCompleted,
+                                discoverySources.size(),
+                                totalRaces,
+                                totalDistances,
+                                totalFinishers,
+                                List.copyOf(summaries),
+                                null
+                        );
+                    }
                 }
 
                 String summary = source.getDisplayName() + ": " + sourceRaces + " races"
-                        + (sourceFinishers > 0 ? " (" + sourceFinishers + " finishers synced)" : "");
+                        + (sourceFinishers > 0 ? " (" + sourceFinishers + " new results synced)" : "");
                 summaries.add(summary);
                 log.info("[Discovery] {}", summary);
             } catch (Exception ex) {
                 String err = source.getDisplayName() + ": failed (" + ex.getMessage() + ")";
                 summaries.add(err);
                 log.warn("[Discovery] {}", err);
+            }
+
+            sourcesCompleted++;
+            if (trackBackfillProgress) {
+                latestBackfillStatus = new BackfillStatusDto(
+                        true,
+                        backfillStartedAt,
+                        null,
+                        yearsBack,
+                        "Completed " + source.getDisplayName(),
+                        sourcesCompleted,
+                        discoverySources.size(),
+                        totalRaces,
+                        totalDistances,
+                        totalFinishers,
+                        List.copyOf(summaries),
+                        null
+                );
             }
         }
 

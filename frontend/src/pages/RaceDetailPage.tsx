@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ExternalLink,
   Flag,
+  Loader2,
   MapPin,
   Medal,
   Mountain,
@@ -49,14 +50,20 @@ export function RaceDetailPage() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [liveStandings, setLiveStandings] = useState<LiveStanding[]>([]);
   const [loading, setLoading] = useState(true);
+  const [boardLoading, setBoardLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
   useEffect(() => {
     let active = true;
     const loadRace = async () => {
       setLoading(true);
+      setBoardLoading(true);
+      setLeaderboard([]);
+      setLiveStandings([]);
       setError(null);
+      setBoardError(null);
       try {
         const detail = await api.getRaceDetail(slug);
         if (!active) return;
@@ -65,6 +72,8 @@ export function RaceDetailPage() {
           const preferred =
             detail.distances.find((d) => d.label === '21.1 km') ?? detail.distances[0];
           setSelectedDistanceId(preferred.id);
+        } else {
+          setSelectedDistanceId('');
         }
         setViewMode(detail.status === 'live' ? 'live' : 'leaderboard');
         setPage(1);
@@ -88,7 +97,11 @@ export function RaceDetailPage() {
     if (!race) return;
     let active = true;
 
-    const loadBoard = async () => {
+    const loadBoard = async (silent = false) => {
+      if (!silent) {
+        setBoardLoading(true);
+        setBoardError(null);
+      }
       try {
         if (viewMode === 'live') {
           const data = await api.getLiveStandings(race.slug, selectedDistanceId || undefined);
@@ -102,14 +115,20 @@ export function RaceDetailPage() {
           if (active) setLeaderboard(data);
         }
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load standings');
+        if (active && !silent) {
+          setBoardError(err instanceof Error ? err.message : 'Failed to load standings');
+        }
+      } finally {
+        if (active && !silent) {
+          setBoardLoading(false);
+        }
       }
     };
 
-    void loadBoard();
+    void loadBoard(false);
 
     if (viewMode === 'live') {
-      const interval = setInterval(() => void loadBoard(), 5000);
+      const interval = setInterval(() => void loadBoard(true), 5000);
       return () => {
         active = false;
         clearInterval(interval);
@@ -156,7 +175,7 @@ export function RaceDetailPage() {
   const finishedEntries = leaderboard.filter((e) => e.finishTimeMs !== null);
   const leaderTimeMs = finishedEntries[0]?.finishTimeMs ?? null;
   const showPodium =
-    viewMode === 'leaderboard' && !search.trim() && page === 1 && finishedEntries.length >= 2;
+    !boardLoading && viewMode === 'leaderboard' && !search.trim() && page === 1 && finishedEntries.length >= 2;
   const podiumEntries = finishedEntries.slice(0, 3);
 
   const totalPages = Math.max(1, Math.ceil(leaderboard.length / PAGE_SIZE));
@@ -424,7 +443,15 @@ export function RaceDetailPage() {
 
           {/* Mobile Live Standings Cards */}
           <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:hidden">
-            {liveStandings.length === 0 ? (
+            {boardLoading && liveStandings.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+                <Loader2 className="h-5 w-5 animate-spin text-[#FC4C02]" />
+                <p className="text-sm font-semibold text-neutral-800">Loading live standings...</p>
+                <p className="text-xs text-neutral-500">Fetching latest checkpoint splits.</p>
+              </div>
+            ) : boardError ? (
+              <div className="px-4 py-8 text-center text-sm text-red-600">{boardError}</div>
+            ) : liveStandings.length === 0 ? (
               <div className="px-4 py-10 text-center text-sm text-neutral-500">
                 No live splits recorded yet for this distance.
               </div>
@@ -495,7 +522,27 @@ export function RaceDetailPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {liveStandings.length === 0 ? (
+                  {boardLoading && liveStandings.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-12 text-center">
+                        <div className="inline-flex flex-col items-center gap-2">
+                          <Loader2 className="h-5 w-5 animate-spin text-[#FC4C02]" />
+                          <span className="text-sm font-semibold text-neutral-800">
+                            Loading live standings...
+                          </span>
+                          <span className="text-xs text-neutral-500">
+                            Fetching latest checkpoint splits.
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : boardError ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-red-600">
+                        {boardError}
+                      </td>
+                    </tr>
+                  ) : liveStandings.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-10 text-center text-sm text-neutral-500">
                         No live splits recorded yet for this distance.
@@ -642,9 +689,35 @@ export function RaceDetailPage() {
           <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             {/* Mobile Official Results Cards (Zero Horizontal Scroll) */}
             <div className="divide-y divide-neutral-100 sm:hidden">
-              {pagedLeaderboard.length === 0 ? (
+              {boardLoading ? (
+                <div className="space-y-3 p-4">
+                  <div className="flex items-center justify-center gap-2 py-2 text-sm font-semibold text-neutral-800">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#FC4C02]" />
+                    Loading official results...
+                  </div>
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="flex animate-pulse items-center justify-between gap-3 rounded-xl border border-neutral-100 bg-neutral-50/70 px-3 py-3"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-7 w-7 rounded-lg bg-neutral-200" />
+                        <div className="space-y-1.5">
+                          <div className="h-3.5 w-32 rounded bg-neutral-200" />
+                          <div className="h-2.5 w-20 rounded bg-neutral-100" />
+                        </div>
+                      </div>
+                      <div className="h-4 w-14 rounded bg-neutral-200" />
+                    </div>
+                  ))}
+                </div>
+              ) : boardError ? (
+                <div className="px-4 py-10 text-center text-sm text-red-600">{boardError}</div>
+              ) : pagedLeaderboard.length === 0 ? (
                 <div className="px-4 py-10 text-center text-sm text-neutral-500">
-                  No official results recorded for this distance yet.
+                  {search.trim() || genderFilter
+                    ? 'No finishers match your current filter.'
+                    : 'No official results recorded for this distance yet.'}
                 </div>
               ) : (
                 pagedLeaderboard.map((row) => (
@@ -741,10 +814,55 @@ export function RaceDetailPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {pagedLeaderboard.length === 0 ? (
+                  {boardLoading ? (
+                    <>
+                      <tr>
+                        <td colSpan={8} className="px-4 py-6 text-center">
+                          <div className="inline-flex items-center gap-2.5 rounded-full border border-orange-200 bg-orange-50/70 px-4 py-1.5 text-xs font-semibold text-neutral-800">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FC4C02]" />
+                            Loading official results{activeDistance ? ` for ${activeDistance.label}` : ''}...
+                          </div>
+                        </td>
+                      </tr>
+                      {[0, 1, 2, 3, 4].map((i) => (
+                        <tr key={`skeleton-${i}`} className="animate-pulse">
+                          <td className="px-4 py-3.5">
+                            <div className="h-3.5 w-6 rounded bg-neutral-200" />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="h-3.5 w-10 rounded bg-neutral-100" />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="h-3.5 w-40 rounded bg-neutral-200" />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="h-3.5 w-16 rounded bg-neutral-100" />
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="ml-auto h-3.5 w-16 rounded bg-neutral-200" />
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="ml-auto h-3.5 w-12 rounded bg-neutral-100" />
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="ml-auto h-3.5 w-14 rounded bg-neutral-100" />
+                          </td>
+                          <td className="px-3 py-3.5" />
+                        </tr>
+                      ))}
+                    </>
+                  ) : boardError ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-sm text-red-600">
+                        {boardError}
+                      </td>
+                    </tr>
+                  ) : pagedLeaderboard.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-500">
-                        No official results recorded for this distance yet.
+                        {search.trim() || genderFilter
+                          ? 'No finishers match your current filter.'
+                          : 'No official results recorded for this distance yet.'}
                       </td>
                     </tr>
                   ) : (
@@ -835,7 +953,7 @@ export function RaceDetailPage() {
             </div>
 
             {/* Clean Pagination Bar */}
-            {leaderboard.length > PAGE_SIZE && (
+            {!boardLoading && leaderboard.length > PAGE_SIZE && (
               <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600">
                 <span>
                   Showing {(safePage - 1) * PAGE_SIZE + 1}–

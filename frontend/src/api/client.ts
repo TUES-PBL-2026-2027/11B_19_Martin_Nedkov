@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   AuthUser,
+  BackfillStatus,
   ClaimRequest,
   CreateRacePayload,
   DiscoveryResponse,
@@ -400,10 +401,14 @@ export const api = {
     yearsBack = 3,
     maxEvents = 30,
     syncResults = true
-  ): Promise<DiscoveryResponse> {
-    return request<DiscoveryResponse>(
+  ): Promise<BackfillStatus> {
+    return request<BackfillStatus>(
       `/api/sync/backfill?yearsBack=${yearsBack}&maxEvents=${maxEvents}&syncResults=${syncResults}`,
       { method: 'POST' }
     );
+  },
+
+  getBackfillStatus(): Promise<BackfillStatus> {
+    return request<BackfillStatus>('/api/sync/backfill/status');
   },
 };

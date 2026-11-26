@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Clock,
+  Loader2,
   Lock,
   Play,
   Power,
@@ -16,6 +17,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type {
+  BackfillStatus,
   ClaimRequest,
   ImportCsvResponse,
   LiveStanding,
@@ -55,6 +57,7 @@ export function TimingHubPage() {
   const [newSourceUrl, setNewSourceUrl] = useState('');
   const [newPollSeconds, setNewPollSeconds] = useState('300');
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [backfillStatus, setBackfillStatus] = useState<BackfillStatus | null>(null);
 
   const [checkpointId, setCheckpointId] = useState('');
   const [bibNumber, setBibNumber] = useState('703');
@@ -71,16 +74,18 @@ export function TimingHubPage() {
 
   const loadSyncData = async () => {
     try {
-      const [prov, src, runs, claims] = await Promise.all([
+      const [prov, src, runs, claims, bf] = await Promise.all([
         api.listSyncProviders(),
         api.listSyncSources(),
         api.listSyncRuns(15),
         api.listClaimRequests(claimStatusFilter),
+        api.getBackfillStatus().catch(() => null),
       ]);
       setProviders(prov);
       setSyncSources(src);
       setSyncRuns(runs);
       setClaimRequests(claims);
+      if (bf) setBackfillStatus(bf);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load sync sources');
     }
@@ -118,19 +123,48 @@ export function TimingHubPage() {
     setError(null);
     setSyncFeedback(null);
     try {
-      const res = await api.backfillHistoricalArchive(3, 30, true);
+      const status = await api.backfillHistoricalArchive(3, 30, true);
+      setBackfillStatus(status);
       setSyncFeedback(
-        `3-year archive backfill complete: ${res.racesDiscovered} races, ${res.distancesSynced} distances, ${res.finishersImported} official results synced.`
+        '3-year archive backfill started in the background. You can watch live progress below or navigate freely.'
       );
-      await loadSyncData();
-      const updatedRaces = await api.listRaces();
-      setRaces(updatedRaces);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Archive backfill failed');
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!canManageRaces || !backfillStatus?.running) return;
+    let active = true;
+    const poll = setInterval(() => {
+      void api
+        .getBackfillStatus()
+        .then(async (next) => {
+          if (!active) return;
+          setBackfillStatus(next);
+          if (!next.running) {
+            if (next.errorMessage) {
+              setError(next.errorMessage);
+            } else {
+              setSyncFeedback(
+                `3-year archive backfill complete: ${next.racesDiscovered} races scanned, ${next.finishersImported} new results imported.`
+              );
+            }
+            await loadSyncData();
+            const updatedRaces = await api.listRaces().catch(() => null);
+            if (active && updatedRaces) setRaces(updatedRaces);
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(poll);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManageRaces, backfillStatus?.running]);
 
   const handleCsvFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -415,6 +449,58 @@ export function TimingHubPage() {
             </div>
           )}
 
+          {backfillStatus && (backfillStatus.running || backfillStatus.finishedAt) && (
+            <div
+              className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
+                backfillStatus.running
+                  ? 'border-orange-200 bg-orange-50/50'
+                  : backfillStatus.errorMessage
+                    ? 'border-red-200 bg-red-50/60'
+                    : 'border-emerald-200 bg-emerald-50/50'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {backfillStatus.running ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#FC4C02]" />
+                  ) : backfillStatus.errorMessage ? (
+                    <XCircle className="h-4 w-4 text-red-600" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-[#15803D]" />
+                  )}
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-neutral-900">
+                    {backfillStatus.running
+                      ? `Backfilling ${backfillStatus.yearsBack}-Year Archive`
+                      : backfillStatus.errorMessage
+                        ? 'Archive Backfill Stopped'
+                        : `${backfillStatus.yearsBack}-Year Archive Backfill Complete`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 font-mono-time text-xs font-semibold text-neutral-700">
+                  <span>
+                    Sources: {backfillStatus.sourcesCompleted}/{backfillStatus.totalSources}
+                  </span>
+                  <span>Races: {backfillStatus.racesDiscovered}</span>
+                  <span>New results: {backfillStatus.finishersImported.toLocaleString()}</span>
+                </div>
+              </div>
+
+              {backfillStatus.currentSource && backfillStatus.running && (
+                <p className="mt-1.5 text-xs font-medium text-neutral-600">
+                  {backfillStatus.currentSource}
+                </p>
+              )}
+
+              {backfillStatus.sourceSummaries.length > 0 && (
+                <ul className="mt-2.5 space-y-1 border-t border-black/5 pt-2 text-[11px] text-neutral-600">
+                  {backfillStatus.sourceSummaries.map((line, i) => (
+                    <li key={i}>• {line}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-6 lg:grid-cols-5">
             <div className="space-y-3 lg:col-span-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -424,12 +510,20 @@ export function TimingHubPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || Boolean(backfillStatus?.running)}
                     onClick={() => void handleBackfillArchive()}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#FC4C02] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#E04300] disabled:opacity-50"
                   >
-                    <Zap className="h-3.5 w-3.5" />
-                    {busy ? 'Backfilling...' : 'Backfill 3-Year Archive'}
+                    {backfillStatus?.running ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Zap className="h-3.5 w-3.5" />
+                    )}
+                    {backfillStatus?.running
+                      ? 'Backfill Running...'
+                      : busy
+                        ? 'Starting...'
+                        : 'Backfill 3-Year Archive'}
                   </button>
                   <button
                     type="button"

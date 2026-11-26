@@ -91,7 +91,8 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
         int minYear = LocalDate.now().getYear() - Math.min(Math.max(yearsBack, 1), 5);
-        return crawlEvents(minYear, Math.min(Math.max(maxEvents * 3, 60), 180), false);
+        int limit = Math.min(Math.max(yearsBack * 70, maxEvents * 4), 220);
+        return crawlEvents(minYear, limit, false);
     }
 
     private List<DiscoveredRace> crawlEvents(int minYear, int limit, boolean includeUpcoming) {
@@ -143,7 +144,7 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         }
 
         String displayName = cleanedTitle
-                .replaceAll("\\s*[-–—]\\s*\\d{1,2}\\.\\d{1,2}\\.\\d{4}\\s*$", "")
+                .replaceAll("\\s*[-–—]\\s*\\d{1,2}(?:\\s*[-–—]\\s*\\d{1,2})?\\.\\d{1,2}\\.\\d{4}\\s*$", "")
                 .trim();
         if (displayName.isBlank()) {
             displayName = cleanedTitle;

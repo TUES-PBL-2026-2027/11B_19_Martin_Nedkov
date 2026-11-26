@@ -1,6 +1,7 @@
 package bg.runscore.controller;
 
 import bg.runscore.domain.auth.JwtTokenService;
+import bg.runscore.dto.BackfillStatusDto;
 import bg.runscore.dto.CreateSyncSourceRequest;
 import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncProviderDto;
@@ -58,19 +59,27 @@ public class SyncController {
     }
 
     @PostMapping("/backfill")
-    public DiscoveryResponseDto backfillHistoricalArchive(
+    public BackfillStatusDto backfillHistoricalArchive(
             @RequestParam(defaultValue = "3") int yearsBack,
             @RequestParam(defaultValue = "30") int maxEvents,
             @RequestParam(defaultValue = "true") boolean syncResults,
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
-        return raceDiscoveryService.backfillArchive(
+        return raceDiscoveryService.startAsyncBackfill(
                 Math.min(Math.max(yearsBack, 1), 5),
                 Math.min(Math.max(maxEvents, 1), 60),
                 syncResults,
                 "manual"
         );
+    }
+
+    @GetMapping("/backfill/status")
+    public BackfillStatusDto getBackfillStatus(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return raceDiscoveryService.getBackfillStatus();
     }
 
     @GetMapping("/providers")

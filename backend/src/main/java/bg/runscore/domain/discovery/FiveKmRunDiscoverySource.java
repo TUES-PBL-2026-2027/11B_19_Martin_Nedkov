@@ -80,11 +80,11 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
-        // Pull up to ~2 full years of 5kmrun across Bulgaria (up to 550 events) + XLkmrun archive
+        // Pull up to ~3 years of 5kmrun across Bulgaria (up to 850 events) + XLkmrun archive
         List<DiscoveredRace> discovered = new ArrayList<>();
-        int fiveKmLimit = Math.min(Math.max(300, maxEvents * 10), 550);
+        int fiveKmLimit = Math.min(Math.max(yearsBack * 260, maxEvents * 12), 850);
         discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
-        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 20), 45)));
+        discovered.addAll(discoverXlEvents(Math.min(Math.max(yearsBack * 20, maxEvents), 75)));
         return discovered;
     }
 
