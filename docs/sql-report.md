@@ -6,11 +6,11 @@ This document summarizes the relational database architecture, normalization, in
 
 ## 1. Normalization (1NF → 2NF → 3NF)
 
-All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, and `05_auth.sql` satisfy Third Normal Form (3NF):
+All **11 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, and `08_race_series_and_surfaces.sql` satisfy Third Normal Form (3NF):
 
 1. **First Normal Form (1NF):**
    - Every column holds an atomic value (durations are stored as integer milliseconds `finish_time_ms` / `elapsed_ms`, not comma-separated or unparsed strings).
-   - Multi-distance events (e.g., *Sofia Marathon* having `10 km`, `21.1 km`, `42.2 km`) are decomposed into `races` (1) → `race_distances` (N) instead of repeating distance columns.
+   - Multi-year recurring events are normalized via `race_series` (1) → `races` (N), and multi-distance events (*Sofia Marathon* having `10 km`, `21.1 km`, `42.2 km`) are decomposed into `races` (1) → `race_distances` (N) instead of repeating distance columns.
 2. **Second Normal Form (2NF):**
    - All tables use surrogate `UUID` primary keys (`gen_random_uuid()`), and every non-key attribute depends on the full key. Composite candidate keys are enforced with `UNIQUE` constraints (`(race_id, label)`, `(race_distance_id, runner_id)`, `(result_id, checkpoint_id)`).
 3. **Third Normal Form (3NF):**
@@ -23,7 +23,8 @@ All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 
 | Table | Primary & Foreign Keys | Domain (`CHECK`) & Uniqueness Constraints |
 |---|---|---|
-| `races` | `PK (id)` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track')`; `status IN ('upcoming', 'live', 'completed', 'cancelled')` |
+| `race_series` | `PK (id)` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')` |
+| `races` | `PK (id)`, `FK series_id → race_series(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')`; `status IN ('upcoming', 'live', 'completed', 'cancelled')`; `edition_year BETWEEN 1950 AND 2100` |
 | `race_distances` | `PK (id)`, `FK race_id → races(id) ON DELETE CASCADE` | `distance_km > 0`; `elevation_gain_m >= 0`; `UNIQUE (race_id, label)` |
 | `users` | `PK (id)` | `email` `UNIQUE`; `role IN ('runner', 'organizer', 'admin')` |
 | `runners` | `PK (id)`, `FK user_id → users(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `user_id` `UNIQUE`; `strava_athlete_id` `UNIQUE`; `gender IN ('M', 'F', 'Other')`; `birth_year BETWEEN 1920 AND 2025` |
@@ -37,7 +38,7 @@ All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 ### Relational Key & Cardinality Map
 
 - **1 : 1 (Optional Ownership):** `users (1) ↔ (0..1) runners` via `UNIQUE FK runners.user_id` — unifies race timing imports (`runners`) with optional claimed accounts (`users`).
-- **1 : N (Parent → Children):** `races → race_distances`, `race_distances → checkpoints`, `race_distances → sync_sources`, `sync_sources → sync_runs`, `runners → personal_records`.
+- **1 : N (Parent → Children):** `race_series → races`, `races → race_distances`, `race_distances → checkpoints`, `race_distances → sync_sources`, `sync_sources → sync_runs`, `runners → personal_records`.
 - **N : M (Junction Tables with Attributes):**
   - `race_distances ↔ runners` resolved through `results` (`UNIQUE (race_distance_id, runner_id)` + `bib_number`, `status`, `finish_time_ms`, `category`).
   - `results ↔ checkpoints` resolved through `split_events` (`UNIQUE (result_id, checkpoint_id)` + `elapsed_ms`, `recorded_at`).
@@ -50,10 +51,12 @@ All **10 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 
 ## 3. Indexing Strategy
 
-**100% of Foreign Keys** across all 10 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`:
+**100% of Foreign Keys** across all 11 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql` and `08_race_series_and_surfaces.sql`:
 
 | Index Name | Table & Columns / Expression | Query Pattern Accelerated |
 |---|---|---|
+| `idx_race_series_surface_city` | `race_series (surface, city)` | Filtering recurring Bulgarian race series by surface and city |
+| `idx_races_series_year` | `races (series_id, start_date DESC)` | Loading all historical editions (`2026`, `2025`, `2024`) & course records for a race series (FK index) |
 | `idx_races_status_date` | `races (status, start_date DESC)` | Race calendar filtering by `live` / `upcoming` / `completed` ordered chronologically |
 | `idx_races_surface_date` | `races (surface, start_date DESC)` | Filtering Race Center by `road` / `trail` / `track` ordered chronologically |
 | `idx_races_city` | `races (city)` | City filter lookups (`Sofia`, `Plovdiv`, `Varna`) |

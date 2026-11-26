@@ -36,13 +36,20 @@ export function SurfaceBadge({ surface, label }: { surface: string; label?: stri
   const styles =
     surface === 'trail'
       ? 'border-amber-200 bg-amber-50 text-[#B45309]'
-      : surface === 'track'
-        ? 'border-neutral-200 bg-neutral-50 text-neutral-700'
-        : 'border-neutral-200 bg-white text-neutral-600';
+      : surface === 'cross_country'
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        : surface === 'track'
+          ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+          : 'border-neutral-200 bg-white text-neutral-600';
+
+  const fallbackLabel =
+    surface === 'cross_country'
+      ? 'Cross Country'
+      : surface.charAt(0).toUpperCase() + surface.slice(1);
 
   return (
     <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${styles}`}>
-      {label ?? surface}
+      {label ?? fallbackLabel}
     </span>
   );
 }

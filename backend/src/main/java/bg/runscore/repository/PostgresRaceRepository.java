@@ -4,9 +4,12 @@ import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.model.Checkpoint;
 import bg.runscore.domain.model.Race;
 import bg.runscore.domain.model.RaceDistance;
+import bg.runscore.domain.model.RaceSeriesNormalizer;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
+import bg.runscore.dto.CourseRecordDto;
 import bg.runscore.dto.CreateRaceRequest;
+import bg.runscore.dto.RaceEditionDto;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -34,36 +37,49 @@ public class PostgresRaceRepository implements RaceRepository {
     @Override
     public List<Race> findRaces(RaceStatus status, RaceSurface surface, String searchQuery) {
         StringBuilder sql = new StringBuilder("""
-                SELECT id, slug, name, city, region, start_date, surface, status,
-                       organizer_name, website_url, registration_url, timing_source_url
-                FROM races
+                SELECT r.id, r.slug, r.name, r.city, r.region, r.start_date, r.surface, r.status,
+                       r.organizer_name, r.website_url, r.registration_url, r.timing_source_url,
+                       r.series_id, rs.slug AS series_slug, rs.name AS series_name,
+                       COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
+                       COALESCE(sc.editions_count, 1) AS editions_count
+                FROM races r
+                LEFT JOIN race_series rs ON rs.id = r.series_id
+                LEFT JOIN (
+                    SELECT series_id, COUNT(*)::INTEGER AS editions_count
+                    FROM races
+                    WHERE series_id IS NOT NULL
+                    GROUP BY series_id
+                ) sc ON sc.series_id = r.series_id
                 WHERE 1 = 1
                 """);
 
         Map<String, Object> params = new LinkedHashMap<>();
         if (status != null) {
-            sql.append(" AND status = :status");
+            sql.append(" AND r.status = :status");
             params.put("status", status.getDbValue());
         }
         if (surface != null) {
-            sql.append(" AND surface = :surface");
+            sql.append(" AND r.surface = :surface");
             params.put("surface", surface.getDbValue());
         }
         if (searchQuery != null && !searchQuery.isBlank()) {
-            sql.append(" AND (name ILIKE :q OR city ILIKE :q OR COALESCE(region, '') ILIKE :q)");
+            sql.append("""
+                     AND (r.name ILIKE :q OR r.city ILIKE :q OR COALESCE(r.region, '') ILIKE :q
+                          OR COALESCE(rs.name, '') ILIKE :q OR COALESCE(r.organizer_name, '') ILIKE :q)
+                    """);
             params.put("q", "%" + searchQuery.trim() + "%");
         }
 
         sql.append("""
                  ORDER BY
-                    CASE status
+                    CASE r.status
                         WHEN 'live' THEN 0
                         WHEN 'upcoming' THEN 1
                         WHEN 'completed' THEN 2
                         ELSE 3
                     END,
-                    CASE WHEN status = 'completed' THEN -EXTRACT(EPOCH FROM start_date)
-                         ELSE EXTRACT(EPOCH FROM start_date)
+                    CASE WHEN r.status = 'completed' THEN -EXTRACT(EPOCH FROM r.start_date)
+                         ELSE EXTRACT(EPOCH FROM r.start_date)
                     END ASC
                 """);
 
@@ -86,10 +102,17 @@ public class PostgresRaceRepository implements RaceRepository {
     @Override
     public Optional<Race> findBySlug(String slug) {
         Optional<RaceRow> raceRow = jdbcClient.sql("""
-                        SELECT id, slug, name, city, region, start_date, surface, status,
-                               organizer_name, website_url, registration_url, timing_source_url
-                        FROM races
-                        WHERE slug = :slug
+                        SELECT r.id, r.slug, r.name, r.city, r.region, r.start_date, r.surface, r.status,
+                               r.organizer_name, r.website_url, r.registration_url, r.timing_source_url,
+                               r.series_id, rs.slug AS series_slug, rs.name AS series_name,
+                               COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
+                               COALESCE(
+                                   (SELECT COUNT(*)::INTEGER FROM races r2 WHERE r2.series_id = r.series_id),
+                                   1
+                               ) AS editions_count
+                        FROM races r
+                        LEFT JOIN race_series rs ON rs.id = r.series_id
+                        WHERE r.slug = :slug
                         """)
                 .param("slug", slug)
                 .query(this::mapRaceRow)
@@ -112,6 +135,80 @@ public class PostgresRaceRepository implements RaceRepository {
                         """)
                 .param("raceId", raceId)
                 .query(this::mapCheckpoint)
+                .list();
+    }
+
+    @Override
+    public List<RaceEditionDto> findEditionsBySeriesId(UUID seriesId) {
+        if (seriesId == null) {
+            return List.of();
+        }
+        return jdbcClient.sql("""
+                        SELECT r.id,
+                               r.slug,
+                               r.name,
+                               COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
+                               r.start_date,
+                               r.status,
+                               COUNT(res.id) FILTER (WHERE res.status = 'finished')::INTEGER AS finishers_count
+                        FROM races r
+                        LEFT JOIN race_distances rd ON rd.race_id = r.id
+                        LEFT JOIN results res ON res.race_distance_id = rd.id
+                        WHERE r.series_id = :seriesId
+                        GROUP BY r.id
+                        ORDER BY r.start_date DESC
+                        """)
+                .param("seriesId", seriesId)
+                .query((rs, rowNum) -> new RaceEditionDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("slug"),
+                        rs.getString("name"),
+                        rs.getInt("edition_year"),
+                        rs.getObject("start_date", OffsetDateTime.class),
+                        rs.getString("status"),
+                        rs.getInt("finishers_count")
+                ))
+                .list();
+    }
+
+    @Override
+    public List<CourseRecordDto> findCourseRecordsBySeriesId(UUID seriesId) {
+        if (seriesId == null) {
+            return List.of();
+        }
+        return jdbcClient.sql("""
+                        SELECT DISTINCT ON (ROUND(rd.distance_km, 1), run.gender)
+                               rd.label AS distance_label,
+                               rd.distance_km,
+                               run.gender,
+                               run.slug AS runner_slug,
+                               CASE WHEN run.is_hidden THEN 'Hidden Runner' ELSE run.full_name END AS runner_name,
+                               format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
+                               format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km,
+                               COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
+                               r.slug AS race_slug
+                        FROM races r
+                        JOIN race_distances rd ON rd.race_id = r.id
+                        JOIN results res ON res.race_distance_id = rd.id
+                        JOIN runners run ON run.id = res.runner_id
+                        WHERE r.series_id = :seriesId
+                          AND res.status = 'finished'
+                          AND res.finish_time_ms IS NOT NULL
+                          AND run.gender IN ('M', 'F')
+                        ORDER BY ROUND(rd.distance_km, 1) ASC, run.gender ASC, res.finish_time_ms ASC
+                        """)
+                .param("seriesId", seriesId)
+                .query((rs, rowNum) -> new CourseRecordDto(
+                        rs.getString("distance_label"),
+                        rs.getBigDecimal("distance_km"),
+                        rs.getString("gender"),
+                        rs.getString("runner_slug"),
+                        rs.getString("runner_name"),
+                        rs.getString("finish_time_formatted"),
+                        rs.getString("pace_per_km"),
+                        rs.getInt("edition_year"),
+                        rs.getString("race_slug")
+                ))
                 .list();
     }
 
@@ -145,15 +242,21 @@ public class PostgresRaceRepository implements RaceRepository {
         RaceStatus status = (request.status() == null || request.status().isBlank())
                 ? RaceStatus.UPCOMING
                 : RaceStatus.fromDbValue(request.status());
+        int editionYear = request.startDate().getYear();
+        RaceSeriesNormalizer.SeriesIdentity series = RaceSeriesNormalizer.deriveSeries(request.name(), slug);
+        UUID seriesId = upsertRaceSeries(
+                series.slug(), series.name(), request.city().trim(), request.region(),
+                surface, request.organizerName(), request.websiteUrl()
+        );
 
         UUID raceId = jdbcClient.sql("""
                         INSERT INTO races (
                             slug, name, city, region, start_date, surface, status,
-                            organizer_name, website_url, registration_url
+                            organizer_name, website_url, registration_url, series_id, edition_year
                         )
                         VALUES (
                             :slug, :name, :city, :region, :startDate, :surface, :status,
-                            :organizerName, :websiteUrl, :registrationUrl
+                            :organizerName, :websiteUrl, :registrationUrl, :seriesId, :editionYear
                         )
                         RETURNING id
                         """)
@@ -167,6 +270,8 @@ public class PostgresRaceRepository implements RaceRepository {
                 .param("organizerName", request.organizerName(), Types.VARCHAR)
                 .param("websiteUrl", request.websiteUrl(), Types.VARCHAR)
                 .param("registrationUrl", request.registrationUrl(), Types.VARCHAR)
+                .param("seriesId", seriesId)
+                .param("editionYear", editionYear)
                 .query(UUID.class)
                 .single();
 
@@ -199,23 +304,36 @@ public class PostgresRaceRepository implements RaceRepository {
             ));
         }
 
+        int editionsCount = countSeriesEditions(seriesId);
         return Race.create(
                 raceId, slug, request.name().trim(), request.city().trim(), request.region(),
                 request.startDate(), surface, status, request.organizerName(),
-                request.websiteUrl(), request.registrationUrl(), null, createdDistances
+                request.websiteUrl(), request.registrationUrl(), null, createdDistances,
+                seriesId, series.slug(), series.name(), editionYear, editionsCount
         );
     }
 
     @Override
     public Map<String, UUID> upsertDiscoveredRace(DiscoveredRace discovered) {
+        int editionYear = discovered.startDate().getYear();
+        RaceSeriesNormalizer.SeriesIdentity series = RaceSeriesNormalizer.deriveSeries(
+                discovered.name(), discovered.slug()
+        );
+        UUID seriesId = upsertRaceSeries(
+                series.slug(), series.name(), discovered.city(), discovered.region(),
+                discovered.surface(), discovered.organizerName(), discovered.websiteUrl()
+        );
+
         UUID raceId = jdbcClient.sql("""
                         INSERT INTO races (
                             slug, name, city, region, start_date, surface, status,
-                            organizer_name, website_url, registration_url, timing_source_url
+                            organizer_name, website_url, registration_url, timing_source_url,
+                            series_id, edition_year
                         )
                         VALUES (
                             :slug, :name, :city, :region, :startDate, :surface, :status,
-                            :organizerName, :websiteUrl, :registrationUrl, :timingSourceUrl
+                            :organizerName, :websiteUrl, :registrationUrl, :timingSourceUrl,
+                            :seriesId, :editionYear
                         )
                         ON CONFLICT (slug)
                         DO UPDATE SET
@@ -229,6 +347,8 @@ public class PostgresRaceRepository implements RaceRepository {
                             website_url = COALESCE(EXCLUDED.website_url, races.website_url),
                             registration_url = COALESCE(EXCLUDED.registration_url, races.registration_url),
                             timing_source_url = COALESCE(EXCLUDED.timing_source_url, races.timing_source_url),
+                            series_id = COALESCE(EXCLUDED.series_id, races.series_id),
+                            edition_year = COALESCE(EXCLUDED.edition_year, races.edition_year),
                             updated_at = NOW()
                         RETURNING id
                         """)
@@ -243,6 +363,8 @@ public class PostgresRaceRepository implements RaceRepository {
                 .param("websiteUrl", discovered.websiteUrl(), Types.VARCHAR)
                 .param("registrationUrl", discovered.registrationUrl(), Types.VARCHAR)
                 .param("timingSourceUrl", discovered.timingSourceUrl(), Types.VARCHAR)
+                .param("seriesId", seriesId)
+                .param("editionYear", editionYear)
                 .query(UUID.class)
                 .single();
 
@@ -268,6 +390,88 @@ public class PostgresRaceRepository implements RaceRepository {
             distanceIds.put(dist.label(), distanceId);
         }
         return distanceIds;
+    }
+
+    @Override
+    public void reconcileRaceSeries() {
+        List<RaceRow> existingRaces = jdbcClient.sql("""
+                        SELECT r.id, r.slug, r.name, r.city, r.region, r.start_date, r.surface, r.status,
+                               r.organizer_name, r.website_url, r.registration_url, r.timing_source_url,
+                               r.series_id, NULL::TEXT AS series_slug, NULL::TEXT AS series_name,
+                               COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
+                               1 AS editions_count
+                        FROM races r
+                        """)
+                .query(this::mapRaceRow)
+                .list();
+
+        for (RaceRow race : existingRaces) {
+            RaceSeriesNormalizer.SeriesIdentity series = RaceSeriesNormalizer.deriveSeries(race.name(), race.slug());
+            UUID seriesId = upsertRaceSeries(
+                    series.slug(), series.name(), race.city(), race.region(),
+                    race.surface(), race.organizerName(), race.websiteUrl()
+            );
+            jdbcClient.sql("""
+                            UPDATE races
+                            SET series_id = :seriesId,
+                                edition_year = COALESCE(edition_year, :editionYear)
+                            WHERE id = :raceId
+                              AND (series_id IS DISTINCT FROM :seriesId OR edition_year IS NULL)
+                            """)
+                    .param("seriesId", seriesId)
+                    .param("editionYear", race.startDate().getYear())
+                    .param("raceId", race.id())
+                    .update();
+        }
+
+        jdbcClient.sql("""
+                        DELETE FROM race_series rs
+                        WHERE NOT EXISTS (SELECT 1 FROM races r WHERE r.series_id = rs.id)
+                        """)
+                .update();
+    }
+
+    private UUID upsertRaceSeries(
+            String seriesSlug,
+            String seriesName,
+            String city,
+            String region,
+            RaceSurface surface,
+            String organizerName,
+            String websiteUrl
+    ) {
+        return jdbcClient.sql("""
+                        INSERT INTO race_series (slug, name, city, region, surface, organizer_name, website_url)
+                        VALUES (:slug, :name, :city, :region, :surface, :organizerName, :websiteUrl)
+                        ON CONFLICT (slug)
+                        DO UPDATE SET
+                            name = EXCLUDED.name,
+                            city = COALESCE(NULLIF(EXCLUDED.city, ''), race_series.city),
+                            region = COALESCE(EXCLUDED.region, race_series.region),
+                            surface = EXCLUDED.surface,
+                            organizer_name = COALESCE(EXCLUDED.organizer_name, race_series.organizer_name),
+                            website_url = COALESCE(EXCLUDED.website_url, race_series.website_url),
+                            updated_at = NOW()
+                        RETURNING id
+                        """)
+                .param("slug", seriesSlug)
+                .param("name", seriesName)
+                .param("city", city)
+                .param("region", region, Types.VARCHAR)
+                .param("surface", surface.getDbValue())
+                .param("organizerName", organizerName, Types.VARCHAR)
+                .param("websiteUrl", websiteUrl, Types.VARCHAR)
+                .query(UUID.class)
+                .single();
+    }
+
+    private int countSeriesEditions(UUID seriesId) {
+        if (seriesId == null) return 1;
+        Integer count = jdbcClient.sql("SELECT COUNT(*)::INTEGER FROM races WHERE series_id = :seriesId")
+                .param("seriesId", seriesId)
+                .query(Integer.class)
+                .single();
+        return count != null ? count : 1;
     }
 
     private Map<UUID, List<RaceDistance>> fetchDistancesGroupedByRace() {
@@ -311,7 +515,12 @@ public class PostgresRaceRepository implements RaceRepository {
                 rs.getString("organizer_name"),
                 rs.getString("website_url"),
                 rs.getString("registration_url"),
-                rs.getString("timing_source_url")
+                rs.getString("timing_source_url"),
+                rs.getObject("series_id", UUID.class),
+                rs.getString("series_slug"),
+                rs.getString("series_name"),
+                rs.getInt("edition_year"),
+                rs.getInt("editions_count")
         );
     }
 
@@ -348,12 +557,18 @@ public class PostgresRaceRepository implements RaceRepository {
             String organizerName,
             String websiteUrl,
             String registrationUrl,
-            String timingSourceUrl
+            String timingSourceUrl,
+            UUID seriesId,
+            String seriesSlug,
+            String seriesName,
+            int editionYear,
+            int editionsCount
     ) {
         Race toDomain(List<RaceDistance> distances) {
             return Race.create(
                     id, slug, name, city, region, startDate, surface, status,
-                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances
+                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                    seriesId, seriesSlug, seriesName, editionYear, editionsCount
             );
         }
     }

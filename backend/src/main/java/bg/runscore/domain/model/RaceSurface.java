@@ -3,7 +3,8 @@ package bg.runscore.domain.model;
 public enum RaceSurface {
     ROAD("road"),
     TRAIL("trail"),
-    TRACK("track");
+    TRACK("track"),
+    CROSS_COUNTRY("cross_country");
 
     private final String dbValue;
 
@@ -19,8 +20,14 @@ public enum RaceSurface {
         if (value == null) {
             throw new IllegalArgumentException("Race surface must not be null");
         }
+        String normalized = value.trim().toLowerCase()
+                .replace('-', '_')
+                .replace(' ', '_');
+        if ("xc".equals(normalized)) {
+            return CROSS_COUNTRY;
+        }
         for (RaceSurface surface : values()) {
-            if (surface.dbValue.equalsIgnoreCase(value.trim())) {
+            if (surface.dbValue.equalsIgnoreCase(normalized)) {
                 return surface;
             }
         }

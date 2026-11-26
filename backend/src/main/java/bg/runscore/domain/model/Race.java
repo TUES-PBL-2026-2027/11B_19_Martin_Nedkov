@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Abstract base domain class representing a running event.
+ * Abstract base domain class representing a running event edition.
  * Demonstrates OOP Abstraction, Encapsulation, Inheritance, and Polymorphism
- * via concrete subclasses ({@link RoadRace}, {@link TrailRace}, {@link TrackRace}).
+ * via concrete subclasses ({@link RoadRace}, {@link TrailRace}, {@link TrackRace}, {@link CrossCountryRace}).
  */
 public abstract class Race {
 
@@ -25,6 +25,11 @@ public abstract class Race {
     private final String registrationUrl;
     private final String timingSourceUrl;
     private final List<RaceDistance> distances;
+    private final UUID seriesId;
+    private final String seriesSlug;
+    private final String seriesName;
+    private final int editionYear;
+    private final int editionsCount;
 
     protected Race(
             UUID id,
@@ -39,6 +44,30 @@ public abstract class Race {
             String registrationUrl,
             String timingSourceUrl,
             List<RaceDistance> distances
+    ) {
+        this(id, slug, name, city, region, startDate, status,
+                organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                null, null, null, startDate != null ? startDate.getYear() : 0, 1);
+    }
+
+    protected Race(
+            UUID id,
+            String slug,
+            String name,
+            String city,
+            String region,
+            OffsetDateTime startDate,
+            RaceStatus status,
+            String organizerName,
+            String websiteUrl,
+            String registrationUrl,
+            String timingSourceUrl,
+            List<RaceDistance> distances,
+            UUID seriesId,
+            String seriesSlug,
+            String seriesName,
+            int editionYear,
+            int editionsCount
     ) {
         if (slug == null || slug.isBlank()) {
             throw new IllegalArgumentException("Race slug must not be blank");
@@ -61,6 +90,11 @@ public abstract class Race {
         this.registrationUrl = registrationUrl;
         this.timingSourceUrl = timingSourceUrl;
         this.distances = distances == null ? List.of() : List.copyOf(distances);
+        this.seriesId = seriesId;
+        this.seriesSlug = seriesSlug;
+        this.seriesName = seriesName;
+        this.editionYear = editionYear > 0 ? editionYear : startDate.getYear();
+        this.editionsCount = Math.max(1, editionsCount);
     }
 
     /**
@@ -81,13 +115,44 @@ public abstract class Race {
             String timingSourceUrl,
             List<RaceDistance> distances
     ) {
+        return create(id, slug, name, city, region, startDate, surface, status,
+                organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                null, null, null, startDate != null ? startDate.getYear() : 0, 1);
+    }
+
+    public static Race create(
+            UUID id,
+            String slug,
+            String name,
+            String city,
+            String region,
+            OffsetDateTime startDate,
+            RaceSurface surface,
+            RaceStatus status,
+            String organizerName,
+            String websiteUrl,
+            String registrationUrl,
+            String timingSourceUrl,
+            List<RaceDistance> distances,
+            UUID seriesId,
+            String seriesSlug,
+            String seriesName,
+            int editionYear,
+            int editionsCount
+    ) {
         return switch (Objects.requireNonNull(surface, "surface")) {
             case ROAD -> new RoadRace(id, slug, name, city, region, startDate, status,
-                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances);
+                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                    seriesId, seriesSlug, seriesName, editionYear, editionsCount);
             case TRAIL -> new TrailRace(id, slug, name, city, region, startDate, status,
-                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances);
+                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                    seriesId, seriesSlug, seriesName, editionYear, editionsCount);
             case TRACK -> new TrackRace(id, slug, name, city, region, startDate, status,
-                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances);
+                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                    seriesId, seriesSlug, seriesName, editionYear, editionsCount);
+            case CROSS_COUNTRY -> new CrossCountryRace(id, slug, name, city, region, startDate, status,
+                    organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                    seriesId, seriesSlug, seriesName, editionYear, editionsCount);
         };
     }
 
@@ -154,5 +219,25 @@ public abstract class Race {
 
     public List<RaceDistance> getDistances() {
         return Collections.unmodifiableList(distances);
+    }
+
+    public UUID getSeriesId() {
+        return seriesId;
+    }
+
+    public String getSeriesSlug() {
+        return seriesSlug;
+    }
+
+    public String getSeriesName() {
+        return seriesName;
+    }
+
+    public int getEditionYear() {
+        return editionYear;
+    }
+
+    public int getEditionsCount() {
+        return editionsCount;
     }
 }

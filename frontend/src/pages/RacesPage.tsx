@@ -14,22 +14,36 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
-import type { LiveStanding, RaceSummary } from '../types/api';
+import type { LiveStanding, RaceSummary, RaceSurfaceType } from '../types/api';
 
 const STATUS_TABS = [
   { key: '', label: 'All' },
-  { key: 'live', label: 'Live' },
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'completed', label: 'Results' },
+  { key: 'live', label: 'Live' },
 ];
 
 const CITY_PILLS = ['All', 'Sofia', 'Plovdiv', 'Varna', 'Burgas', 'Pleven'];
 
-const SURFACE_FILTERS = [
+const SURFACE_FILTERS: Array<{ key: '' | RaceSurfaceType; label: string }> = [
   { key: '', label: 'All' },
   { key: 'road', label: 'Road' },
   { key: 'trail', label: 'Trail' },
+  { key: 'track', label: 'Track' },
+  { key: 'cross_country', label: 'Cross Country' },
 ];
+
+function groupCompletedBySeries(races: RaceSummary[]): RaceSummary[] {
+  const seen = new Set<string>();
+  const grouped: RaceSummary[] = [];
+  for (const race of races) {
+    const key = race.seriesSlug ? `${race.seriesSlug}` : race.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    grouped.push(race);
+  }
+  return grouped;
+}
 
 function formatCompactDate(isoDate: string) {
   const date = new Date(isoDate);
@@ -122,7 +136,10 @@ export function RacesPage() {
 
   const liveRaces = visibleRaces.filter((r) => r.status === 'live');
   const upcomingRaces = visibleRaces.filter((r) => r.status === 'upcoming');
-  const completedRaces = visibleRaces.filter((r) => r.status === 'completed');
+  const completedRaces = groupCompletedBySeries(
+    visibleRaces.filter((r) => r.status === 'completed')
+  );
+  const displayTotalCount = liveRaces.length + upcomingRaces.length + completedRaces.length;
 
   const spotlightTotalKm = livePreview?.race.distances[0]?.distanceKm ?? 100;
   const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
@@ -217,8 +234,10 @@ export function RacesPage() {
                 {STATUS_TABS.map((tab) => {
                   const count =
                     tab.key === ''
-                      ? visibleRaces.length
-                      : visibleRaces.filter((r) => r.status === tab.key).length;
+                      ? displayTotalCount
+                      : tab.key === 'completed'
+                        ? completedRaces.length
+                        : visibleRaces.filter((r) => r.status === tab.key).length;
                   const active = statusFilter === tab.key;
                   return (
                     <button
@@ -274,13 +293,13 @@ export function RacesPage() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-neutral-200/60 p-0.5 sm:flex sm:shrink-0 sm:items-center">
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-neutral-200/60 p-0.5 sm:shrink-0">
                 {SURFACE_FILTERS.map((sf) => (
                   <button
                     key={sf.key}
                     type="button"
                     onClick={() => setSurfaceFilter(sf.key)}
-                    className={`rounded-md px-2.5 py-1 text-center text-xs font-semibold transition ${
+                    className={`shrink-0 rounded-md px-2.5 py-1 text-center text-xs font-semibold transition ${
                       surfaceFilter === sf.key
                         ? 'bg-white text-neutral-900 shadow-xs'
                         : 'text-neutral-600 hover:text-neutral-900'
@@ -316,7 +335,7 @@ export function RacesPage() {
                 <RaceGroup title="Upcoming" races={upcomingRaces} />
               )}
               {completedRaces.length > 0 && (
-                <RaceGroup title="Recent Results" races={completedRaces} />
+                <RaceGroup title="Recent Results" races={completedRaces} groupedBySeries />
               )}
             </div>
           )}
@@ -400,7 +419,15 @@ export function RacesPage() {
   );
 }
 
-function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
+function RaceGroup({
+  title,
+  races,
+  groupedBySeries = false,
+}: {
+  title: string;
+  races: RaceSummary[];
+  groupedBySeries?: boolean;
+}) {
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between px-1">
@@ -419,7 +446,15 @@ function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
               ? 'bg-[#DC2626]'
               : race.surface === 'trail'
                 ? 'bg-[#B45309]'
-                : 'bg-neutral-300';
+                : race.surface === 'cross_country'
+                  ? 'bg-emerald-600'
+                  : race.surface === 'track'
+                    ? 'bg-indigo-600'
+                    : 'bg-neutral-300';
+          const displayTitle =
+            groupedBySeries && race.editionsCount > 1 && race.seriesName
+              ? race.seriesName
+              : race.name;
 
           return (
             <Link
@@ -442,9 +477,14 @@ function RaceGroup({ title, races }: { title: string; races: RaceSummary[] }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2">
                     <span className="line-clamp-2 text-sm font-bold leading-snug text-neutral-900 transition group-hover:text-[#FC4C02]">
-                      {race.name}
+                      {displayTitle}
                     </span>
                     {race.status === 'live' && <StatusBadge status="live" />}
+                    {race.editionsCount > 1 && (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2 py-0.5 font-mono-time text-[10px] font-bold text-[#FC4C02] ring-1 ring-orange-200">
+                        {race.editionsCount} editions
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500">
                     <span className="inline-flex items-center gap-1">
@@ -489,7 +529,7 @@ function CreateRaceModal({
 }) {
   const [name, setName] = useState('');
   const [city, setCity] = useState('Sofia');
-  const [surface, setSurface] = useState<'road' | 'trail' | 'track'>('road');
+  const [surface, setSurface] = useState<RaceSurfaceType>('road');
   const [status, setStatus] = useState<'upcoming' | 'live' | 'completed'>('upcoming');
   const [startDate, setStartDate] = useState('2027-05-15T09:00');
   const [distanceLabel, setDistanceLabel] = useState('10 km');
@@ -585,12 +625,13 @@ function CreateRaceModal({
               <label className="text-xs font-semibold text-neutral-700">Surface</label>
               <select
                 value={surface}
-                onChange={(e) => setSurface(e.target.value as 'road' | 'trail' | 'track')}
+                onChange={(e) => setSurface(e.target.value as RaceSurfaceType)}
                 className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
               >
                 <option value="road">Road</option>
                 <option value="trail">Trail</option>
                 <option value="track">Track</option>
+                <option value="cross_country">Cross Country</option>
               </select>
             </div>
             <div>

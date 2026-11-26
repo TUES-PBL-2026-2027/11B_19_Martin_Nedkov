@@ -7,6 +7,8 @@ export interface RaceDistance {
   startTime: string | null;
 }
 
+export type RaceSurfaceType = 'road' | 'trail' | 'track' | 'cross_country';
+
 export interface RaceSummary {
   id: string;
   slug: string;
@@ -14,12 +16,38 @@ export interface RaceSummary {
   city: string;
   region: string | null;
   startDate: string;
-  surface: 'road' | 'trail' | 'track';
+  surface: RaceSurfaceType;
   surfaceBadge: string;
   status: 'upcoming' | 'live' | 'completed' | 'cancelled';
   organizerName: string | null;
   maxDifficultyIndex: number;
+  seriesSlug: string | null;
+  seriesName: string | null;
+  editionYear: number;
+  editionsCount: number;
   distances: RaceDistance[];
+}
+
+export interface RaceEdition {
+  id: string;
+  slug: string;
+  name: string;
+  editionYear: number;
+  startDate: string;
+  status: 'upcoming' | 'live' | 'completed' | 'cancelled';
+  finishersCount: number;
+}
+
+export interface CourseRecord {
+  distanceLabel: string;
+  distanceKm: number;
+  gender: string;
+  runnerSlug: string;
+  runnerName: string;
+  finishTimeFormatted: string;
+  pacePerKm: string | null;
+  editionYear: number;
+  raceSlug: string;
 }
 
 export interface Checkpoint {
@@ -35,6 +63,8 @@ export interface RaceDetail extends RaceSummary {
   registrationUrl: string | null;
   timingSourceUrl: string | null;
   checkpoints: Checkpoint[];
+  editions: RaceEdition[];
+  courseRecords: CourseRecord[];
 }
 
 export interface LeaderboardEntry {
@@ -153,7 +183,7 @@ export interface CreateRacePayload {
   city: string;
   region?: string;
   startDate: string;
-  surface: 'road' | 'trail' | 'track';
+  surface: RaceSurfaceType;
   status?: 'upcoming' | 'live' | 'completed';
   organizerName?: string;
   websiteUrl?: string;

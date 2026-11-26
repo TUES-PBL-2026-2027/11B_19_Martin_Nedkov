@@ -1,6 +1,7 @@
 package bg.runscore.service;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.importer.TimingImporter;
 import bg.runscore.domain.model.Checkpoint;
 import bg.runscore.domain.model.Race;
@@ -16,9 +17,12 @@ import bg.runscore.dto.RecordSplitRequest;
 import bg.runscore.repository.RaceRepository;
 import bg.runscore.repository.ResultRepository;
 import bg.runscore.repository.RunnerRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -31,6 +35,8 @@ import java.util.UUID;
  */
 @Service
 public class TimingService {
+
+    private static final Logger log = LoggerFactory.getLogger(TimingService.class);
 
     private final RaceRepository raceRepository;
     private final RunnerRepository runnerRepository;
@@ -71,10 +77,21 @@ public class TimingService {
 
     @Transactional
     public ImportCsvResponse importParsedRows(String raceSlug, UUID raceDistanceId, List<ParsedResultRow> rows) {
+        BigDecimal distanceKm = raceRepository.findDistanceById(raceDistanceId)
+                .map(RaceDistance::getDistanceKm)
+                .orElse(null);
+
         int runnersCreated = 0;
         int resultsUpserted = 0;
+        int skippedImplausible = 0;
 
         for (ParsedResultRow row : rows) {
+            if (ResultSanityValidator.isNonRunningRoute(row.category())
+                    || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
+                skippedImplausible++;
+                continue;
+            }
+
             String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
             Optional<Runner> existing = runnerRepository.findByNormalizedNameAndBirthYear(
                     normalizedName, row.birthYear()
@@ -106,6 +123,11 @@ public class TimingService {
                     row.category()
             );
             resultsUpserted++;
+        }
+
+        if (skippedImplausible > 0) {
+            log.info("[SanityGate] Skipped {} implausible/non-running result rows for race {} ({} km)",
+                    skippedImplausible, raceSlug, distanceKm);
         }
 
         return new ImportCsvResponse(raceSlug, rows.size(), runnersCreated, resultsUpserted);

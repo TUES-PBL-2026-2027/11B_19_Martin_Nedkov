@@ -1,5 +1,6 @@
 package bg.runscore.domain.discovery;
 
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
@@ -194,8 +195,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         while (rm.find() && routeDistances.size() < 4) {
             String routeUrl = rm.group(1).trim();
             String routeSlug = rm.group(2).toLowerCase();
-            if (routeSlug.contains("bike") || routeSlug.contains("e-bike") || routeSlug.contains("mtb")
-                    || routeSlug.contains("cycling") || routeSlug.contains("duatlon") || routeSlug.contains("swim")) {
+            if (ResultSanityValidator.isNonRunningRoute(routeSlug)) {
                 continue;
             }
             Matcher kmMatcher = KM_NUMBER.matcher(routeSlug.replace('-', ' '));
@@ -207,7 +207,9 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             String label = km.stripTrailingZeros().toPlainString() + " km";
             int estimatedElev = race.surface() == RaceSurface.TRAIL
                     ? (int) Math.round(km.doubleValue() * 35)
-                    : (int) Math.round(km.doubleValue() * 6);
+                    : race.surface() == RaceSurface.CROSS_COUNTRY
+                        ? (int) Math.round(km.doubleValue() * 14)
+                        : (int) Math.round(km.doubleValue() * 6);
             routeDistances.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(
                     label, km, estimatedElev, "tracksport-live", routeUrl
             ));
@@ -233,16 +235,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     }
 
     private boolean isRunningEvent(String title) {
-        String lower = title.toLowerCase();
-        boolean looksLikeOtherSport = lower.contains("колоезд") || lower.contains("вело")
-                || lower.contains("mtb") || lower.contains("cycling") || lower.contains("bike")
-                || lower.contains("плув") || lower.contains("фитнес") || lower.contains("triathlon");
-        if (!looksLikeOtherSport) {
-            return true;
-        }
-        return lower.contains("run") || lower.contains("бягане") || lower.contains("маратон")
-                || lower.contains("marathon") || lower.contains("trail") || lower.contains("трейл")
-                || lower.contains("крос") || lower.contains("ultra") || lower.contains("ултра");
+        return !ResultSanityValidator.hasNonRunningSportKeyword(title);
     }
 
     private List<DiscoveredRace.DiscoveredDistance> parseDistances(String cardBody, RaceSurface surface) {
@@ -250,6 +243,9 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         Matcher m = ROUTE_BADGE_PATTERN.matcher(cardBody);
         while (m.find()) {
             String badge = clean(m.group(1));
+            if (ResultSanityValidator.isNonRunningRoute(badge)) {
+                continue;
+            }
             Matcher kmMatcher = KM_NUMBER.matcher(badge);
             if (kmMatcher.find()) {
                 BigDecimal km = new BigDecimal(kmMatcher.group(1).replace(',', '.'));
@@ -257,7 +253,9 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                 String label = km.stripTrailingZeros().toPlainString() + " km";
                 int estimatedElev = surface == RaceSurface.TRAIL
                         ? (int) Math.round(km.doubleValue() * 35)
-                        : (int) Math.round(km.doubleValue() * 6);
+                        : surface == RaceSurface.CROSS_COUNTRY
+                            ? (int) Math.round(km.doubleValue() * 14)
+                            : (int) Math.round(km.doubleValue() * 6);
                 unique.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(label, km, estimatedElev, null, null));
             }
         }
@@ -266,6 +264,12 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
 
     private RaceSurface detectSurface(String text) {
         String lower = text.toLowerCase();
+        if (lower.contains("крос") || lower.contains("cross country") || lower.contains("cross-country")) {
+            return RaceSurface.CROSS_COUNTRY;
+        }
+        if (lower.contains("писта") || lower.contains("стадион") || lower.contains("track")) {
+            return RaceSurface.TRACK;
+        }
         if (lower.contains("trail") || lower.contains("трейл") || lower.contains("ultra")
                 || lower.contains("ултра") || lower.contains("планин") || lower.contains("hill")
                 || lower.contains("mountain") || lower.contains("epic") || lower.contains("backyard")) {

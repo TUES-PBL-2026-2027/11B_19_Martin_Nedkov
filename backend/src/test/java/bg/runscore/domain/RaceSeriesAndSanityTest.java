@@ -1,0 +1,112 @@
+package bg.runscore.domain;
+
+import bg.runscore.domain.importer.ResultSanityValidator;
+import bg.runscore.domain.model.CrossCountryRace;
+import bg.runscore.domain.model.Race;
+import bg.runscore.domain.model.RaceDistance;
+import bg.runscore.domain.model.RaceSeriesNormalizer;
+import bg.runscore.domain.model.RaceStatus;
+import bg.runscore.domain.model.RaceSurface;
+import bg.runscore.domain.model.RaceTime;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class RaceSeriesAndSanityTest {
+
+    @Test
+    void createsCrossCountryRaceAndDispatchesPolymorphicDifficulty() {
+        UUID raceId = UUID.randomUUID();
+        RaceDistance tenKm = new RaceDistance(
+                UUID.randomUUID(), raceId, "10 km", new BigDecimal("10.00"), 180, OffsetDateTime.now()
+        );
+
+        Race xc = Race.create(raceId, "xc-test", "Национален крос 2026", "Sofia", "Sofia-grad",
+                OffsetDateTime.now(), RaceSurface.CROSS_COUNTRY, RaceStatus.UPCOMING,
+                "БФЛА", null, null, null, List.of(tenKm));
+        Race road = Race.create(raceId, "road-test", "Road 10K", "Sofia", "Sofia-grad",
+                OffsetDateTime.now(), RaceSurface.ROAD, RaceStatus.UPCOMING,
+                null, null, null, null, List.of(tenKm));
+        Race trail = Race.create(raceId, "trail-test", "Trail 10K", "Sofia", "Sofia-grad",
+                OffsetDateTime.now(), RaceSurface.TRAIL, RaceStatus.UPCOMING,
+                null, null, null, null, List.of(tenKm));
+
+        assertThat(xc).isInstanceOf(CrossCountryRace.class);
+        assertThat(xc.getSurface()).isEqualTo(RaceSurface.CROSS_COUNTRY);
+        assertThat(xc.getSurfaceBadge()).isEqualTo("Cross Country");
+        assertThat(RaceSurface.fromDbValue("cross-country")).isEqualTo(RaceSurface.CROSS_COUNTRY);
+        assertThat(RaceSurface.fromDbValue("xc")).isEqualTo(RaceSurface.CROSS_COUNTRY);
+
+        assertThat(xc.calculateMaxDifficultyIndex())
+                .isGreaterThanOrEqualTo(road.calculateMaxDifficultyIndex())
+                .isLessThanOrEqualTo(trail.calculateMaxDifficultyIndex());
+    }
+
+    @Test
+    void normalizesRecurringBulgarianAndEnglishRaceEditionsIntoSingleSeries() {
+        var run671 = RaceSeriesNormalizer.deriveSeries("5kmrun Южен Парк №671", "5kmrun-671");
+        var run612 = RaceSeriesNormalizer.deriveSeries("5kmrun Южен парк #612", "5kmrun-612");
+        assertThat(run671.slug()).isEqualTo("5kmrun-yuzhen-park");
+        assertThat(run612.slug()).isEqualTo(run671.slug());
+
+        var sofia2026 = RaceSeriesNormalizer.deriveSeries("Sofia Marathon 2026", "sofia-marathon-2026");
+        var sofia2025 = RaceSeriesNormalizer.deriveSeries("Sofia Marathon 2025", "sofia-marathon-2025");
+        assertThat(sofia2026.slug()).isEqualTo("sofia-marathon");
+        assertThat(sofia2026.name()).isEqualTo("Sofia Marathon");
+        assertThat(sofia2025.slug()).isEqualTo(sofia2026.slug());
+
+        var buhovo26 = RaceSeriesNormalizer.deriveSeries("Buhovo Half Marathon'26", "buhovo-26");
+        assertThat(buhovo26.slug()).isEqualTo("buhovo-half-marathon");
+        assertThat(buhovo26.name()).isEqualTo("Buhovo Half Marathon");
+
+        var thracian = RaceSeriesNormalizer.deriveSeries("Тракийски царе - Маратон I 2026", "thracian-2026");
+        assertThat(thracian.name()).isEqualTo("Тракийски царе - Маратон");
+    }
+
+    @Test
+    void rejectsNonRunningDisciplinesAndSubWorldRecordCyclingPaces() {
+        assertThat(ResultSanityValidator.isNonRunningRoute("ЛОЗАРСКИ ПЪТИЩА Bike & Run 2026")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("mtb-50km")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("Велообиколка Витоша 100")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("Дуатлон Пловдив")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("42km Щафета")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("Vitosha 100 Trail Run")).isFalse();
+        assertThat(ResultSanityValidator.isNonRunningRoute("5kmrun Южен Парк")).isFalse();
+
+        // Cycling speeds (impossible for human runners) must be rejected
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("50.00"), RaceTime.parse("01:30:00")
+        )).isFalse();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("10.00"), RaceTime.parse("00:22:00")
+        )).isFalse();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("21.10"), RaceTime.parse("00:48:00")
+        )).isFalse();
+
+        // Legitimate elite & amateur running times must pass
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("5.00"), RaceTime.parse("00:13:10")
+        )).isTrue();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("10.00"), RaceTime.parse("00:28:45")
+        )).isTrue();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("21.10"), RaceTime.parse("01:02:30")
+        )).isTrue();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("42.20"), RaceTime.parse("02:08:00")
+        )).isTrue();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("100.00"), RaceTime.parse("08:45:00")
+        )).isTrue();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new BigDecimal("10.00"), null
+        )).isTrue();
+    }
+}

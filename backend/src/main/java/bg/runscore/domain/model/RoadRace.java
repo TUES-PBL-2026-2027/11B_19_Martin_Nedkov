@@ -27,6 +27,30 @@ public class RoadRace extends Race {
                 organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances);
     }
 
+    public RoadRace(
+            UUID id,
+            String slug,
+            String name,
+            String city,
+            String region,
+            OffsetDateTime startDate,
+            RaceStatus status,
+            String organizerName,
+            String websiteUrl,
+            String registrationUrl,
+            String timingSourceUrl,
+            List<RaceDistance> distances,
+            UUID seriesId,
+            String seriesSlug,
+            String seriesName,
+            int editionYear,
+            int editionsCount
+    ) {
+        super(id, slug, name, city, region, startDate, status,
+                organizerName, websiteUrl, registrationUrl, timingSourceUrl, distances,
+                seriesId, seriesSlug, seriesName, editionYear, editionsCount);
+    }
+
     @Override
     public RaceSurface getSurface() {
         return RaceSurface.ROAD;

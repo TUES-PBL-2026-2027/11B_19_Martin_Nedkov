@@ -144,6 +144,15 @@ export function RaceDetailPage() {
   );
   const totalDistanceKm = activeDistance?.distanceKm ?? 1;
 
+  const editions = race.editions ?? [];
+  const multipleSameYearEditions =
+    editions.length > 1 &&
+    new Set(editions.map((e) => e.editionYear)).size < editions.length;
+
+  const matchingCourseRecords = (race.courseRecords ?? []).filter(
+    (cr) => !activeDistance || Math.abs(cr.distanceKm - activeDistance.distanceKm) <= 0.6
+  );
+
   const finishedEntries = leaderboard.filter((e) => e.finishTimeMs !== null);
   const leaderTimeMs = finishedEntries[0]?.finishTimeMs ?? null;
   const showPodium =
@@ -223,6 +232,58 @@ export function RaceDetailPage() {
               </span>
             )}
           </div>
+
+          {/* Multi-Year / Editions Switcher */}
+          {editions.length > 1 && (
+            <div className="mt-4 border-t border-neutral-100 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                  Editions ({editions.length})
+                </span>
+                {race.seriesName && (
+                  <span className="truncate text-[11px] font-semibold text-neutral-500">
+                    {race.seriesName}
+                  </span>
+                )}
+              </div>
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
+                {editions.map((ed) => {
+                  const isCurrent = ed.slug === race.slug;
+                  const label = multipleSameYearEditions
+                    ? new Date(ed.startDate).toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : String(ed.editionYear);
+                  return (
+                    <Link
+                      key={ed.id}
+                      to={`/races/${ed.slug}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                        isCurrent
+                          ? 'bg-neutral-900 text-white'
+                          : 'border border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-300 hover:bg-white'
+                      }`}
+                    >
+                      <span className="font-mono-time">{label}</span>
+                      {ed.finishersCount > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono-time text-[10px] ${
+                            isCurrent
+                              ? 'bg-white/15 text-white'
+                              : 'bg-neutral-200/70 text-neutral-600'
+                          }`}
+                        >
+                          {ed.finishersCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Underline Distance Tabs */}
@@ -496,6 +557,39 @@ export function RaceDetailPage() {
       ) : (
         /* OFFICIAL RESULTS VIEW */
         <div className="space-y-4">
+          {/* Course Records Bar (Men & Women across all editions of this series) */}
+          {editions.length > 1 && matchingCourseRecords.length > 0 && (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {matchingCourseRecords.map((cr) => (
+                <Link
+                  key={`${cr.distanceLabel}-${cr.gender}`}
+                  to={`/runners/${cr.runnerSlug}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-neutral-300"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                      <Trophy className="h-3.5 w-3.5 text-[#FC4C02]" />
+                      {cr.gender === 'M' ? "Men's" : "Women's"} Course Record · {cr.editionYear}
+                    </div>
+                    <div className="mt-0.5 truncate text-sm font-extrabold text-neutral-900">
+                      {cr.runnerName}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono-time text-base font-extrabold text-neutral-900">
+                      {cr.finishTimeFormatted}
+                    </div>
+                    {cr.pacePerKm && (
+                      <div className="font-mono-time text-[11px] font-semibold text-neutral-500">
+                        {cr.pacePerKm} /km
+                      </div>
+                    )}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+
           {showPodium && (
             <div className="grid gap-3 sm:grid-cols-3">
               {podiumEntries.map((entry, idx) => {

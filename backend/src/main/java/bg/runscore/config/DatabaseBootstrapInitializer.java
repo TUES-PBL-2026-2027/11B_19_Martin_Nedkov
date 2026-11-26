@@ -1,5 +1,6 @@
 package bg.runscore.config;
 
+import bg.runscore.repository.RaceRepository;
 import bg.runscore.service.RaceDiscoveryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,9 +23,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 /**
- * Bootstraps an empty managed cloud PostgreSQL database (e.g., Render, Neon, Railway)
- * from db/init/*.sql when app.db.auto-init=true, and optionally kicks off background
- * Bulgarian race discovery when the database only contains seed data.
+ * Bootstraps an empty managed cloud PostgreSQL database (Render, Neon, Railway)
+ * from db/init/*.sql when app.db.auto-init=true, applies idempotent post-init
+ * migrations (06_+), reconciles canonical race series, and optionally kicks off
+ * background Bulgarian race discovery.
  */
 @Component
 public class DatabaseBootstrapInitializer implements InitializingBean {
@@ -33,6 +35,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
 
     private final DataSource dataSource;
     private final RaceDiscoveryService raceDiscoveryService;
+    private final RaceRepository raceRepository;
     private final boolean autoInit;
     private final String initDir;
     private final boolean discoverOnStartup;
@@ -40,12 +43,14 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     public DatabaseBootstrapInitializer(
             DataSource dataSource,
             RaceDiscoveryService raceDiscoveryService,
+            RaceRepository raceRepository,
             @Value("${app.db.auto-init:false}") boolean autoInit,
             @Value("${app.db.init-dir:/app/db/init}") String initDir,
             @Value("${app.sync.discover-on-startup:false}") boolean discoverOnStartup
     ) {
         this.dataSource = dataSource;
         this.raceDiscoveryService = raceDiscoveryService;
+        this.raceRepository = raceRepository;
         this.autoInit = autoInit;
         this.initDir = initDir;
         this.discoverOnStartup = discoverOnStartup;
@@ -55,6 +60,11 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     public void afterPropertiesSet() throws Exception {
         if (autoInit) {
             initializeSchemaIfNeeded();
+            try {
+                raceRepository.reconcileRaceSeries();
+            } catch (Exception ex) {
+                log.warn("Race series reconciliation skipped: {}", ex.getMessage());
+            }
         }
         if (discoverOnStartup) {
             triggerInitialDiscoveryIfNeeded();
@@ -81,10 +91,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                 log.info("Database schema and seed initialization completed.");
             } else if (!hasUsersTable) {
                 List<Path> incrementalScripts = listSqlScripts(sqlDir).stream()
-                        .filter(p -> {
-                            String name = p.getFileName().toString();
-                            return name.startsWith("03_") || name.startsWith("04_") || name.startsWith("05_");
-                        })
+                        .filter(p -> extractScriptNumber(p.getFileName().toString()) >= 3)
                         .toList();
                 log.info("Missing users table detected. Applying {} incremental SQL scripts...", incrementalScripts.size());
                 for (Path script : incrementalScripts) {
@@ -93,19 +100,25 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                 log.info("Incremental SQL migrations completed.");
             } else {
                 log.info("Database schema already initialized (races & users tables present); applying idempotent maintenance scripts.");
-                try (Statement stmt = conn.createStatement()) {
-                    stmt.execute("DELETE FROM races WHERE slug = 'vitosha-100-live-demo'");
-                }
                 List<Path> postScripts = listSqlScripts(sqlDir).stream()
-                        .filter(p -> {
-                            String name = p.getFileName().toString();
-                            return name.startsWith("06_") || name.startsWith("07_");
-                        })
+                        .filter(p -> extractScriptNumber(p.getFileName().toString()) >= 6)
                         .toList();
                 for (Path script : postScripts) {
                     executeSqlFile(conn, script);
                 }
             }
+        }
+    }
+
+    private int extractScriptNumber(String fileName) {
+        int underscore = fileName.indexOf('_');
+        if (underscore <= 0) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(fileName.substring(0, underscore));
+        } catch (NumberFormatException ex) {
+            return -1;
         }
     }
 

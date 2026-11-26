@@ -7,11 +7,13 @@ import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
 import bg.runscore.dto.CheckpointDto;
+import bg.runscore.dto.CourseRecordDto;
 import bg.runscore.dto.CreateRaceRequest;
 import bg.runscore.dto.LeaderboardEntryDto;
 import bg.runscore.dto.LiveStandingDto;
 import bg.runscore.dto.RaceDetailDto;
 import bg.runscore.dto.RaceDistanceDto;
+import bg.runscore.dto.RaceEditionDto;
 import bg.runscore.dto.RaceSummaryDto;
 import bg.runscore.repository.RaceRepository;
 import bg.runscore.repository.ResultRepository;
@@ -49,7 +51,9 @@ public class RaceService {
         Race race = raceRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + slug));
         List<Checkpoint> checkpoints = raceRepository.findCheckpointsByRaceId(race.getId());
-        return toDetailDto(race, checkpoints);
+        List<RaceEditionDto> editions = raceRepository.findEditionsBySeriesId(race.getSeriesId());
+        List<CourseRecordDto> courseRecords = raceRepository.findCourseRecordsBySeriesId(race.getSeriesId());
+        return toDetailDto(race, checkpoints, editions, courseRecords);
     }
 
     public List<LeaderboardEntryDto> getLeaderboard(String slug, UUID distanceId, String gender, String searchQuery) {
@@ -70,7 +74,9 @@ public class RaceService {
                 : baseSlug;
         Race created = raceRepository.createRace(slug, request);
         List<Checkpoint> checkpoints = raceRepository.findCheckpointsByRaceId(created.getId());
-        return toDetailDto(created, checkpoints);
+        List<RaceEditionDto> editions = raceRepository.findEditionsBySeriesId(created.getSeriesId());
+        List<CourseRecordDto> courseRecords = raceRepository.findCourseRecordsBySeriesId(created.getSeriesId());
+        return toDetailDto(created, checkpoints, editions, courseRecords);
     }
 
     private void ensureRaceExists(String slug) {
@@ -95,11 +101,20 @@ public class RaceService {
                 race.getStatus().getDbValue(),
                 race.getOrganizerName(),
                 race.calculateMaxDifficultyIndex(),
+                race.getSeriesSlug(),
+                race.getSeriesName(),
+                race.getEditionYear(),
+                race.getEditionsCount(),
                 distanceDtos
         );
     }
 
-    private RaceDetailDto toDetailDto(Race race, List<Checkpoint> checkpoints) {
+    private RaceDetailDto toDetailDto(
+            Race race,
+            List<Checkpoint> checkpoints,
+            List<RaceEditionDto> editions,
+            List<CourseRecordDto> courseRecords
+    ) {
         List<RaceDistanceDto> distanceDtos = race.getDistances().stream()
                 .map(d -> toDistanceDto(race, d))
                 .toList();
@@ -127,8 +142,14 @@ public class RaceService {
                 race.getRegistrationUrl(),
                 race.getTimingSourceUrl(),
                 race.calculateMaxDifficultyIndex(),
+                race.getSeriesSlug(),
+                race.getSeriesName(),
+                race.getEditionYear(),
+                race.getEditionsCount(),
                 distanceDtos,
-                checkpointDtos
+                checkpointDtos,
+                editions,
+                courseRecords
         );
     }
 
@@ -138,7 +159,7 @@ public class RaceService {
                 distance.getLabel(),
                 distance.getDistanceKm(),
                 distance.getElevationGainM(),
-                // Polymorphic dispatch on RoadRace / TrailRace / TrackRace!
+                // Polymorphic dispatch on RoadRace / TrailRace / TrackRace / CrossCountryRace!
                 race.calculateDifficultyIndex(distance),
                 distance.getStartTime()
         );

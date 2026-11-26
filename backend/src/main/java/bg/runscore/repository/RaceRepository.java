@@ -6,7 +6,9 @@ import bg.runscore.domain.model.Race;
 import bg.runscore.domain.model.RaceDistance;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
+import bg.runscore.dto.CourseRecordDto;
 import bg.runscore.dto.CreateRaceRequest;
+import bg.runscore.dto.RaceEditionDto;
 
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,10 @@ public interface RaceRepository {
 
     List<Checkpoint> findCheckpointsByRaceId(UUID raceId);
 
+    List<RaceEditionDto> findEditionsBySeriesId(UUID seriesId);
+
+    List<CourseRecordDto> findCourseRecordsBySeriesId(UUID seriesId);
+
     Optional<RaceDistance> findDistanceById(UUID distanceId);
 
     Optional<Checkpoint> findCheckpointById(UUID checkpointId);
@@ -32,4 +38,10 @@ public interface RaceRepository {
      * Returns a map of distance label -> persisted race_distance_id.
      */
     Map<String, UUID> upsertDiscoveredRace(DiscoveredRace discovered);
+
+    /**
+     * Reconciles canonical race_series rows across existing races using RaceSeriesNormalizer
+     * so Cyrillic and Latin race editions share a unified series cleanly.
+     */
+    void reconcileRaceSeries();
 }

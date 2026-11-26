@@ -16,6 +16,10 @@ public record RaceSummaryDto(
         String status,
         String organizerName,
         int maxDifficultyIndex,
+        String seriesSlug,
+        String seriesName,
+        int editionYear,
+        int editionsCount,
         List<RaceDistanceDto> distances
 ) {
 }

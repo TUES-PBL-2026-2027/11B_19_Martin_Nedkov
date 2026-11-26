@@ -1,0 +1,131 @@
+package bg.runscore.domain.importer;
+
+import bg.runscore.domain.model.RaceTime;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * Pure domain ingestion quality guard ensuring non-running disciplines (cycling, MTB, duathlon,
+ * triathlon, relays) and physically impossible sub-world-record times never pollute running results.
+ */
+public final class ResultSanityValidator {
+
+    private static final List<String> NON_RUNNING_KEYWORDS = List.of(
+            "bike", "e-bike", "ebike", "mtb", "cycling", "bicycle", "velo",
+            "вело", "колоезд", "duatlon", "duathlon", "дуатлон",
+            "triathlon", "триатлон", "aquathlon", "акватлон",
+            "relay", "щафета", "swim", "плув", "фитнес", "fitness",
+            "canicross", "каникрос", "dog", "поход", "hike"
+    );
+
+    private static final List<String> EXPLICIT_RUNNING_KEYWORDS = List.of(
+            "run", "trail", "marathon", "half", "byagane", "бягане",
+            "маратон", "трейл", "крос", "ultra", "ултра", "sprint", "спринт"
+    );
+
+    private static final Pattern NON_LETTER_DIGIT = Pattern.compile("[^a-zа-я0-9]+", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    private static final long MAX_PLAUSIBLE_TIME_MS = 72L * 3600L * 1000L; // 72 hours (even 200+ km ultras)
+
+    private ResultSanityValidator() {
+    }
+
+    /**
+     * Returns true if a route label, URL slug, or category clearly refers to a non-running discipline.
+     */
+    public static boolean isNonRunningRoute(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String kw : NON_RUNNING_KEYWORDS) {
+            if (containsKeyword(lower, kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if an event title mentions cycling/multi-sport (e.g. "Bike & Run", "Duathlon").
+     */
+    public static boolean hasNonRunningSportKeyword(String title) {
+        return isNonRunningRoute(title);
+    }
+
+    /**
+     * Returns true if a route or event text explicitly identifies a running discipline.
+     */
+    public static boolean hasExplicitRunningKeyword(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String kw : EXPLICIT_RUNNING_KEYWORDS) {
+            if (containsKeyword(lower, kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * World-Record Pace Sanity Gate.
+     * Rejects finish times faster than ~93% of World Record running pace for the given distance,
+     * which catches misclassified cycling routes and corrupted chip splits while allowing minor
+     * short-course GPS variance for legitimate elite runners.
+     */
+    public static boolean isPlausibleRunningTime(BigDecimal distanceKm, RaceTime finishTime) {
+        if (finishTime == null) {
+            return true; // DNF / DNS / registered rows have null finish time
+        }
+        long ms = finishTime.toMillis();
+        if (ms <= 0 || ms > MAX_PLAUSIBLE_TIME_MS) {
+            return false;
+        }
+        if (distanceKm == null || distanceKm.compareTo(BigDecimal.ZERO) <= 0) {
+            return true;
+        }
+
+        double km = distanceKm.doubleValue();
+        double secondsPerKm = (ms / 1000.0) / km;
+        double minSecondsPerKm = minPlausibleSecondsPerKm(km);
+        return secondsPerKm >= minSecondsPerKm;
+    }
+
+    public static double minPlausibleSecondsPerKm(double km) {
+        if (km < 1.0) {
+            return 95.0;   // 1:35 /km (400m/800m sprint)
+        }
+        if (km < 5.0) {
+            return 125.0;  // 2:05 /km (1500m-3000m)
+        }
+        if (km < 10.0) {
+            return 145.0;  // 2:25 /km (5K WR = 2:31/km)
+        }
+        if (km < 21.0) {
+            return 152.0;  // 2:32 /km (10K WR = 2:37/km)
+        }
+        if (km < 42.0) {
+            return 160.0;  // 2:40 /km (Half Marathon WR = 2:43/km)
+        }
+        return 168.0;      // 2:48 /km (Marathon WR = 2:51/km)
+    }
+
+    private static boolean containsKeyword(String lowerText, String keyword) {
+        if (keyword.length() >= 4 && !keyword.equals("bike") && !keyword.equals("swim")
+                && !keyword.equals("hike") && !keyword.equals("velo")) {
+            return lowerText.contains(keyword);
+        }
+        String[] tokens = NON_LETTER_DIGIT.split(lowerText);
+        for (String token : tokens) {
+            if (token.equals(keyword) || token.startsWith(keyword)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
