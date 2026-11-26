@@ -131,18 +131,18 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
             }
             long multiPlatformSources = 0L;
             try (ResultSet rs = stmt.executeQuery(
-                    "SELECT COUNT(*) FROM sync_sources WHERE provider_key IN ('tracksport-live', 'trailseries-bg')"
+                    "SELECT COUNT(*) FROM sync_sources WHERE provider_key = 'my-raceresult'"
             )) {
                 multiPlatformSources = rs.next() ? rs.getLong(1) : 0L;
             }
 
             if (raceCount <= 8L || multiPlatformSources == 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, multiPlatformSources={})...",
+                log.info("Scheduling async Bulgarian race discovery (races={}, myRaceResultSources={})...",
                         raceCount, multiPlatformSources);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(3000L);
-                        var summary = raceDiscoveryService.discoverAndSyncAll(12, true, "scheduled");
+                        var summary = raceDiscoveryService.discoverAndSyncAll(16, true, "scheduled");
                         log.info("Initial background race discovery complete: {} races, {} finishers.",
                                 summary.racesDiscovered(), summary.finishersImported());
                     } catch (InterruptedException ex) {

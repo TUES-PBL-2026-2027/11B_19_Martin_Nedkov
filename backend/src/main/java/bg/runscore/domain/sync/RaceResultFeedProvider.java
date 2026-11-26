@@ -28,10 +28,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Official timing adapter for my.raceresult.com (used by Sofia Marathon, Varna Marathon,
- * Plovdiv Marathon, Stara Zagora Marathon, and major Bulgarian road races).
- * Accepts either a direct RRPublish JSON data URL or a standard https://my.raceresult.com/{eventId}/results URL
- * (with optional #contest={id} or #list={name} fragment).
+ * Official timing adapter for my.raceresult.com (used by Race Timing BG / Run Bulgaria,
+ * Sofia Marathon, Varna Marathon, Plovdiv Marathon, Balkan Cross Country Championships, etc.).
+ * Accepts either a direct /results/list JSON URL or a standard https://my.raceresult.com/{eventId}/results
+ * URL (with optional #contest={id}&list={name} fragment).
  */
 @Component
 public class RaceResultFeedProvider implements TimingFeedProvider {
@@ -64,7 +64,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
 
     @Override
     public String getDescription() {
-        return "Pulls official finishers from my.raceresult.com events (Sofia, Varna, Plovdiv, Stara Zagora Marathons).";
+        return "Pulls official finishers from my.raceresult.com events (Race Timing BG, Sofia/Varna/Plovdiv Marathons, Run Bulgaria).";
     }
 
     @Override
@@ -76,7 +76,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
     public SyncPayload fetchUpdates(SyncContext context) {
         String url = context.sourceUrl();
         if (url == null || url.isBlank()) {
-            throw new IllegalArgumentException("my.raceresult.com provider requires an event or RRPublish URL");
+            throw new IllegalArgumentException("my.raceresult.com provider requires an event or results list URL");
         }
         URI uri = URI.create(url.trim());
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
@@ -86,7 +86,8 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
 
         try {
             String dataJson;
-            if (uri.getPath() != null && uri.getPath().toLowerCase(Locale.ROOT).contains("/rrpublish/data/list")) {
+            String lowerPath = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            if (lowerPath.contains("/results/list") || lowerPath.contains("/rrpublish/data/list")) {
                 dataJson = httpGet(uri);
             } else {
                 dataJson = fetchFromEventPage(uri);
@@ -117,27 +118,31 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         String requestedList = extractFragmentParam(fragment, "list");
 
         URI configUri = URI.create(
-                "https://my2.raceresult.com/" + eventId + "/RRPublish/data/config?lang=en&page=results&noVisitor=1"
+                "https://my.raceresult.com/" + eventId + "/results/config?lang=en"
         );
         String configJson = httpGet(configUri);
         JsonNode config = objectMapper.readTree(configJson);
 
         String key = config.path("key").asText("");
         if (key.isBlank()) {
-            throw new IllegalStateException("Could not read public RRPublish key for event " + eventId);
+            throw new IllegalStateException("Could not read public RaceResult key for event " + eventId);
         }
 
-        String listName = requestedList;
-        if (listName == null || listName.isBlank()) {
-            listName = pickDefaultResultListName(config);
-        }
+        String serverHost = config.path("server").asText("").trim();
+        String baseUrl = serverHost.isEmpty()
+                ? "https://my.raceresult.com"
+                : (serverHost.startsWith("http") ? serverHost : "https://" + serverHost);
+
         String contestParam = (requestedContest != null && !requestedContest.isBlank()) ? requestedContest : "0";
+        String listName = (requestedList != null && !requestedList.isBlank())
+                ? requestedList
+                : pickBestResultListName(config, contestParam);
 
         String encodedList = URLEncoder.encode(listName, StandardCharsets.UTF_8);
         String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8);
         URI listUri = URI.create(
-                "https://my2.raceresult.com/" + eventId
-                        + "/RRPublish/data/list?key=" + encodedKey
+                baseUrl + "/" + eventId
+                        + "/results/list?key=" + encodedKey
                         + "&listname=" + encodedList
                         + "&page=results&contest=" + URLEncoder.encode(contestParam, StandardCharsets.UTF_8)
                         + "&r=all&l=0"
@@ -145,29 +150,63 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         return httpGet(listUri);
     }
 
-    private String pickDefaultResultListName(JsonNode config) {
-        JsonNode lists = config.path("lists");
-        if (lists.isArray()) {
-            String firstFallback = null;
-            for (JsonNode item : lists) {
-                String name = item.path("Name").asText(item.path("name").asText("")).trim();
-                if (name.isEmpty()) continue;
-                if (firstFallback == null) firstFallback = name;
-                String lower = name.toLowerCase(Locale.ROOT);
-                if (lower.contains("overall") || lower.contains("result") || lower.contains("резулт") || lower.contains("класир")) {
-                    return name;
+    private String pickBestResultListName(JsonNode config, String contestId) {
+        JsonNode lists = config.path("Tab").path("Config").path("Lists");
+        if (!lists.isArray()) {
+            lists = config.path("lists");
+        }
+        if (!lists.isArray() || lists.isEmpty()) {
+            return "Result Lists|Overall";
+        }
+
+        String bestForContest = null;
+        String fallbackForContest = null;
+        String anyVisible = null;
+
+        for (JsonNode item : lists) {
+            String name = item.path("Name").asText(item.path("name").asText("")).trim();
+            if (name.isEmpty()) continue;
+            String mode = item.path("Mode").asText("").trim().toLowerCase(Locale.ROOT);
+            String format = item.path("Format").asText("V");
+            if ("hidden".equals(mode) || (!format.isEmpty() && !format.contains("V"))) {
+                continue;
+            }
+            String lower = (name + " " + item.path("ShowAs").asText("")).toLowerCase(Locale.ROOT);
+            boolean isSecondaryList = lower.contains("sprint") || lower.contains("team")
+                    || lower.contains("отбор") || lower.contains("щафет") || lower.contains("relay")
+                    || lower.contains("age group") || lower.contains("възрастов");
+
+            if (anyVisible == null && !isSecondaryList) {
+                anyVisible = name;
+            }
+
+            String itemContest = item.path("Contest").asText("0").trim();
+            boolean matchesContest = "0".equals(contestId) || contestId.equals(itemContest) || "0".equals(itemContest);
+            if (!matchesContest) {
+                continue;
+            }
+
+            if (fallbackForContest == null) {
+                fallbackForContest = name;
+            }
+            if (!isSecondaryList && (lower.contains("result") || lower.contains("overall")
+                    || lower.contains("резулт") || lower.contains("класир"))) {
+                bestForContest = name;
+                if (contestId.equals(itemContest)) {
+                    return bestForContest;
                 }
             }
-            if (firstFallback != null) {
-                return firstFallback;
-            }
         }
-        return "Result Lists|Overall";
+
+        if (bestForContest != null) return bestForContest;
+        if (anyVisible != null) return anyVisible;
+        if (fallbackForContest != null) return fallbackForContest;
+        return lists.get(0).path("Name").asText("Result Lists|Overall");
     }
 
     /**
-     * Parses RRPublish JSON payloads into normalized {@link ParsedResultRow} objects.
-     * Supports both flat arrays under "data" and grouped object maps (e.g. {"#1_Men": [[...]]}).
+     * Parses RaceResult /results/list JSON payloads into normalized {@link ParsedResultRow} objects.
+     * Supports flat arrays under "data" as well as nested gender/contest maps (e.g. {"#1_5 km":{"#1_Female":[[...]]}}).
      */
     public List<ParsedResultRow> parseResultListJson(String json) throws IOException {
         if (json == null || json.isBlank()) {
@@ -214,8 +253,11 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
-                String nextHint = entry.getKey() != null && !entry.getKey().isBlank() ? entry.getKey() : groupHint;
-                collectRows(entry.getValue(), nextHint, fieldHints, out, seenRunners, seenBibs);
+                String key = entry.getKey();
+                String combinedHint = (groupHint == null || groupHint.isBlank())
+                        ? key
+                        : (key == null || key.isBlank() ? groupHint : groupHint + " " + key);
+                collectRows(entry.getValue(), combinedHint, fieldHints, out, seenRunners, seenBibs);
             }
         }
     }
@@ -235,14 +277,16 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // 1. Find finish time (prefer explicit time column or scan from right for HH:MM:SS / MM:SS)
-        int timeIdx = findHintIndex(fieldHints, "time", "finish", "net", "gun", "време", "резултат");
+        // 1. Find finish time (prefer chip/net time like Started([{LastSplit}]), then gun/finish time, never gap time)
+        int timeIdx = findHintIndex(fieldHints, "started([", "nettime", "chiptime", "finishtime", "finish", ".gun", "time", "време", "резултат");
         RaceTime finishTime = null;
         if (timeIdx >= 0 && timeIdx < cells.size()) {
             finishTime = tryParseTime(cells.get(timeIdx));
         }
         if (finishTime == null) {
             for (int i = cells.size() - 1; i >= 0; i--) {
+                String hint = i < fieldHints.size() ? fieldHints.get(i) : "";
+                if (hint.contains("gap")) continue;
                 RaceTime candidate = tryParseTime(cells.get(i));
                 if (candidate != null) {
                     finishTime = candidate;
@@ -279,7 +323,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // RaceResult often formats names as "PETROV, Ivan" -> normalize to "Ivan PETROV"
+        // Normalize "PETROV, Ivan" -> "Ivan PETROV"
         if (fullName.contains(",")) {
             String[] split = fullName.split(",", 2);
             if (split.length == 2 && !split[0].isBlank() && !split[1].isBlank()) {
@@ -298,7 +342,6 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         if (bibIdx >= 0 && bibIdx < cells.size() && DIGITS_ONLY.matcher(cells.get(bibIdx)).matches()) {
             bib = cells.get(bibIdx);
         } else {
-            // In RaceResult arrays, cell 0 is often bib or internal PID, cell 1 is rank or bib
             for (int i = 0; i < Math.min(3, cells.size()); i++) {
                 if (i == nameIdx || i == timeIdx) continue;
                 if (DIGITS_ONLY.matcher(cells.get(i)).matches()) {
@@ -352,7 +395,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         }
 
         String category = null;
-        int catIdx = findHintIndex(fieldHints, "agegroup", "category", "ag", "категория");
+        int catIdx = findHintIndex(fieldHints, "ag_rank_name", "agegroup", "category", "категория");
         if (catIdx >= 0 && catIdx < cells.size() && !cells.get(catIdx).isBlank()) {
             category = cells.get(catIdx);
         } else {
@@ -390,10 +433,9 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
     }
 
     private int findHintIndex(List<String> hints, String... needles) {
-        for (int i = 0; i < hints.size(); i++) {
-            String h = hints.get(i);
-            for (String needle : needles) {
-                if (h.contains(needle)) {
+        for (String needle : needles) {
+            for (int i = 0; i < hints.size(); i++) {
+                if (hints.get(i).contains(needle)) {
                     return i;
                 }
             }
