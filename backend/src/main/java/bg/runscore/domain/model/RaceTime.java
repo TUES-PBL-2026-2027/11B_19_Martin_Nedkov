@@ -25,35 +25,56 @@ public final class RaceTime implements Comparable<RaceTime> {
     }
 
     /**
-     * Parses "HH:MM:SS" or "MM:SS" strings into a validated RaceTime.
+     * Parses "HH:MM:SS", "MM:SS", or fractional-second track formats ("14:32.45", "01:19:12.5")
+     * into a validated RaceTime.
      */
     public static RaceTime parse(String raw) {
         if (raw == null || raw.isBlank()) {
             throw new IllegalArgumentException("Time string must not be blank");
         }
-        String[] parts = raw.trim().split(":");
+        String cleaned = raw.trim().replace(',', '.');
+        String[] parts = cleaned.split(":");
         long hours = 0;
         long minutes;
         long seconds;
+        long millis = 0;
         try {
+            String secPart;
             if (parts.length == 2) {
-                minutes = Long.parseLong(parts[0]);
-                seconds = Long.parseLong(parts[1]);
+                minutes = Long.parseLong(parts[0].trim());
+                secPart = parts[1].trim();
             } else if (parts.length == 3) {
-                hours = Long.parseLong(parts[0]);
-                minutes = Long.parseLong(parts[1]);
-                seconds = Long.parseLong(parts[2]);
+                hours = Long.parseLong(parts[0].trim());
+                minutes = Long.parseLong(parts[1].trim());
+                secPart = parts[2].trim();
             } else {
                 throw new IllegalArgumentException("Unsupported time format (expected MM:SS or HH:MM:SS): " + raw);
+            }
+
+            int dot = secPart.indexOf('.');
+            if (dot >= 0) {
+                seconds = Long.parseLong(secPart.substring(0, dot));
+                String frac = secPart.substring(dot + 1);
+                if (!frac.isEmpty()) {
+                    if (frac.length() == 1) {
+                        millis = Long.parseLong(frac) * 100L;
+                    } else if (frac.length() == 2) {
+                        millis = Long.parseLong(frac) * 10L;
+                    } else {
+                        millis = Long.parseLong(frac.substring(0, 3));
+                    }
+                }
+            } else {
+                seconds = Long.parseLong(secPart);
             }
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid numeric component in time: " + raw, ex);
         }
 
-        if (hours < 0 || minutes < 0 || minutes >= 60 || seconds < 0 || seconds >= 60) {
+        if (hours < 0 || minutes < 0 || minutes >= 60 || seconds < 0 || seconds >= 60 || millis < 0 || millis >= 1000) {
             throw new IllegalArgumentException("Out-of-range time values in: " + raw);
         }
-        long totalMs = (hours * 3600L + minutes * 60L + seconds) * 1000L;
+        long totalMs = (hours * 3600L + minutes * 60L + seconds) * 1000L + millis;
         return new RaceTime(totalMs);
     }
 

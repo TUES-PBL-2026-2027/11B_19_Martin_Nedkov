@@ -132,6 +132,29 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         return new ArrayList<>(bySlug.values());
     }
 
+    @Override
+    public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
+        int monthsBack = Math.min(Math.max(yearsBack, 1), 5) * 12;
+        Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
+        YearMonth current = YearMonth.now();
+
+        for (int offset = -1; offset >= -monthsBack && bySlug.size() < maxEvents; offset--) {
+            YearMonth ym = current.plusMonths(offset);
+            String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
+            String html = fetchHtml(url);
+            if (html == null) continue;
+
+            for (DiscoveredRace race : parseCalendarPage(html)) {
+                if (race.status() == RaceStatus.COMPLETED && race.websiteUrl().contains("/r/")) {
+                    DiscoveredRace withRoutes = enrichWithResultRoutes(race);
+                    bySlug.putIfAbsent(withRoutes.slug(), withRoutes);
+                }
+                if (bySlug.size() >= maxEvents) break;
+            }
+        }
+        return new ArrayList<>(bySlug.values());
+    }
+
     public List<DiscoveredRace> parseCalendarPage(String html) {
         List<DiscoveredRace> races = new ArrayList<>();
         Matcher cardMatcher = CARD_PATTERN.matcher(html);

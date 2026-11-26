@@ -350,4 +350,15 @@ export const api = {
       { method: 'POST' }
     );
   },
+
+  backfillHistoricalArchive(
+    yearsBack = 3,
+    maxEvents = 30,
+    syncResults = true
+  ): Promise<DiscoveryResponse> {
+    return request<DiscoveryResponse>(
+      `/api/sync/backfill?yearsBack=${yearsBack}&maxEvents=${maxEvents}&syncResults=${syncResults}`,
+      { method: 'POST' }
+    );
+  },
 };

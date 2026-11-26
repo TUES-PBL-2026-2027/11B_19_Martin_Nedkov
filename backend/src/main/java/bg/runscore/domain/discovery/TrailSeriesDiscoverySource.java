@@ -104,6 +104,51 @@ public class TrailSeriesDiscoverySource implements RaceDiscoverySource {
         return races;
     }
 
+    @Override
+    public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
+        int minYear = LocalDate.now().getYear() - Math.min(Math.max(yearsBack, 1), 5);
+        int limit = Math.min(Math.max(maxEvents, 6), 45);
+        Set<String> urls = new LinkedHashSet<>();
+
+        List<String> indexPages = List.of(
+                HOME_URL,
+                "https://trailseries.bg/results/",
+                "https://trailseries.bg/page/2/",
+                "https://trailseries.bg/page/3/",
+                "https://trailseries.bg/page/4/",
+                "https://trailseries.bg/page/5/"
+        );
+
+        for (String indexUrl : indexPages) {
+            if (urls.size() >= limit) break;
+            String html = fetchHtml(indexUrl);
+            if (html == null) continue;
+            Matcher m = RESULTS_LINK_PATTERN.matcher(html);
+            while (m.find() && urls.size() < limit) {
+                String fullUrl = m.group(0);
+                if (!fullUrl.endsWith("/")) {
+                    fullUrl += "/";
+                }
+                urls.add(fullUrl);
+            }
+        }
+
+        List<DiscoveredRace> races = new ArrayList<>();
+        for (String pageUrl : urls) {
+            try {
+                String html = fetchHtml(pageUrl);
+                if (html == null) continue;
+                DiscoveredRace race = parseEventPage(pageUrl, html);
+                if (race != null && race.startDate().getYear() >= minYear) {
+                    races.add(race);
+                }
+            } catch (Exception ex) {
+                log.warn("Failed parsing historical TrailSeries event {}: {}", pageUrl, ex.getMessage());
+            }
+        }
+        return races;
+    }
+
     public DiscoveredRace parseEventPage(String pageUrl, String html) {
         String rawTitle = extractFirst(html, TITLE_PATTERN);
         String name = cleanTitle(rawTitle);

@@ -57,6 +57,22 @@ public class SyncController {
         );
     }
 
+    @PostMapping("/backfill")
+    public DiscoveryResponseDto backfillHistoricalArchive(
+            @RequestParam(defaultValue = "3") int yearsBack,
+            @RequestParam(defaultValue = "30") int maxEvents,
+            @RequestParam(defaultValue = "true") boolean syncResults,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return raceDiscoveryService.backfillArchive(
+                Math.min(Math.max(yearsBack, 1), 5),
+                Math.min(Math.max(maxEvents, 1), 60),
+                syncResults,
+                "manual"
+        );
+    }
+
     @GetMapping("/providers")
     public List<SyncProviderDto> listProviders(
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader

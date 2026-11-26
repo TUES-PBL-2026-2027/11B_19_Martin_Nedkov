@@ -11,7 +11,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -29,7 +29,11 @@ import type {
 const SAMPLE_CSV = `bib,name,gender,birth_year,club,category,time,status
 401,Стефан Илиев,M,1997,Begach,M20-29,00:18:14,finished
 402,Nikolay Georgiev,M,1992,Plovdiv Runners,M30-39,00:19:05,finished
-403,Виктория Атанасова,F,2000,5kmrun Sofia,F20-29,00:21:12,finished`;
+403,Виктория Атанасова,F,2000,SK Atlet Sofia,F20-29,00:21:12,finished`;
+
+const SAMPLE_BFLA_CSV = `Номер;Име;Пол;Година;Клуб;Категория;Време
+101;Иван Димитров;М;2004;СК Атлет;U23;14:32.45
+102;Мария Петрова;Ж;2006;ЦСКА София;U20;16:48.12`;
 
 export function TimingHubPage() {
   const [searchParams] = useSearchParams();
@@ -106,6 +110,36 @@ export function TimingHubPage() {
       setError(err instanceof Error ? err.message : 'Failed to review claim request');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleBackfillArchive = async () => {
+    setBusy(true);
+    setError(null);
+    setSyncFeedback(null);
+    try {
+      const res = await api.backfillHistoricalArchive(3, 30, true);
+      setSyncFeedback(
+        `3-year archive backfill complete: ${res.racesDiscovered} races, ${res.distancesSynced} distances, ${res.finishersImported} official results synced.`
+      );
+      await loadSyncData();
+      const updatedRaces = await api.listRaces();
+      setRaces(updatedRaces);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Archive backfill failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCsvFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setCsvContent(text);
+    } catch {
+      setError('Could not read the selected CSV file.');
     }
   };
 
@@ -383,17 +417,28 @@ export function TimingHubPage() {
 
           <div className="grid gap-6 lg:grid-cols-5">
             <div className="space-y-3 lg:col-span-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                   Connected Timing Feeds ({syncSources.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => void loadSyncData()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleBackfillArchive()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FC4C02] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#E04300] disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    {busy ? 'Backfilling...' : 'Backfill 3-Year Archive'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadSyncData()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                  </button>
+                </div>
               </div>
 
               {syncSources.length === 0 ? (
@@ -783,13 +828,42 @@ export function TimingHubPage() {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-neutral-700">CSV content</label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-neutral-700">
+                CSV / TSV content (supports comma, semicolon &amp; Bulgarian БФЛА headers)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCsvContent(SAMPLE_CSV)}
+                  className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-50"
+                >
+                  Road/Trail sample
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCsvContent(SAMPLE_BFLA_CSV)}
+                  className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-50"
+                >
+                  БФЛА Track/XC sample
+                </button>
+                <label className="cursor-pointer rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-bold text-neutral-800 hover:bg-neutral-100">
+                  Upload file
+                  <input
+                    type="file"
+                    accept=".csv,.tsv,.txt"
+                    onChange={(e) => void handleCsvFileUpload(e)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
             <textarea
               rows={7}
               required
               value={csvContent}
               onChange={(e) => setCsvContent(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-neutral-300 bg-neutral-50 p-3 font-mono-time text-xs text-neutral-900 outline-none focus:border-[#FC4C02] focus:bg-white"
+              className="mt-1.5 w-full rounded-xl border border-neutral-300 bg-neutral-50 p-3 font-mono-time text-xs text-neutral-900 outline-none focus:border-[#FC4C02] focus:bg-white"
             />
           </div>
 

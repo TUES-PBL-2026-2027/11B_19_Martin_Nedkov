@@ -29,6 +29,7 @@ class FiveKmRunFeedProviderTest {
         assertThat(rows.get(0).bibNumber()).isEqualTo("38111");
         assertThat(rows.get(0).fullName()).isEqualTo("Николай Христов");
         assertThat(rows.get(0).gender()).isEqualTo(Gender.M);
+        assertThat(rows.get(0).club()).isNull();
         assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("00:19:20");
         assertThat(rows.get(0).category()).isEqualTo("M 30–34");
 

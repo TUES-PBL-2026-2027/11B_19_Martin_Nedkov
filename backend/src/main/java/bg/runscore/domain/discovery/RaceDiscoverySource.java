@@ -14,4 +14,12 @@ public interface RaceDiscoverySource {
     String getDisplayName();
 
     List<DiscoveredRace> discoverRaces(int maxEvents);
+
+    /**
+     * Optional multi-year historical archive crawl (defaulting to current discovery).
+     * Concrete calendar/archive sources override this to backfill multi-year Bulgarian editions.
+     */
+    default List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
+        return discoverRaces(maxEvents);
+    }
 }

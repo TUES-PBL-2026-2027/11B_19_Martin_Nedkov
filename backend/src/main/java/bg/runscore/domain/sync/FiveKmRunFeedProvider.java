@@ -145,7 +145,7 @@ public class FiveKmRunFeedProvider implements TimingFeedProvider {
                     name,
                     gender,
                     null,
-                    "5kmrun Bulgaria",
+                    null,
                     category,
                     ResultStatus.FINISHED,
                     finishTime

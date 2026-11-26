@@ -77,6 +77,15 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
         return discovered;
     }
 
+    @Override
+    public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
+        // Keep weekly 5kmrun lightweight during multi-year backfills while still syncing XLkmrun trail archive
+        List<DiscoveredRace> discovered = new ArrayList<>();
+        discovered.addAll(discoverFiveKmEvents(6));
+        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 6), 18)));
+        return discovered;
+    }
+
     private List<DiscoveredRace> discoverFiveKmEvents(int limit) {
         List<DiscoveredRace> results = new ArrayList<>();
         String indexHtml = fetchHtml(FIVE_KM_INDEX_URL);

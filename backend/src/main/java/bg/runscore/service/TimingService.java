@@ -108,7 +108,7 @@ public class TimingService {
                         normalizedName,
                         row.gender(),
                         row.birthYear(),
-                        row.club()
+                        sanitizeClub(row.club())
                 );
                 runnersCreated++;
             }
@@ -174,6 +174,21 @@ public class TimingService {
         }
 
         return resultRepository.findLiveStandings(raceSlug, distance.getId());
+    }
+
+    private String sanitizeClub(String rawClub) {
+        if (rawClub == null || rawClub.isBlank()) {
+            return null;
+        }
+        String trimmed = rawClub.trim();
+        String lower = trimmed.toLowerCase();
+        if (lower.equals("5kmrun bulgaria") || lower.equals("5kmrun")
+                || lower.equals("tracksport.live") || lower.equals("runbg trail series")
+                || lower.equals("raceresult") || lower.equals("my.raceresult.com")
+                || lower.equals("-") || lower.equals("n/a") || lower.equals("няма")) {
+            return null;
+        }
+        return trimmed;
     }
 
     private String buildUniqueRunnerSlug(String fullName, Integer birthYear) {

@@ -40,6 +40,25 @@ public class RaceDiscoveryService {
     }
 
     public DiscoveryResponseDto discoverAndSyncAll(int maxEventsPerSource, boolean syncResultsNow, String triggerType) {
+        return runDiscovery(false, 1, maxEventsPerSource, syncResultsNow, triggerType);
+    }
+
+    public DiscoveryResponseDto backfillArchive(
+            int yearsBack,
+            int maxEventsPerSource,
+            boolean syncResultsNow,
+            String triggerType
+    ) {
+        return runDiscovery(true, yearsBack, maxEventsPerSource, syncResultsNow, triggerType);
+    }
+
+    private DiscoveryResponseDto runDiscovery(
+            boolean historicalArchive,
+            int yearsBack,
+            int maxEventsPerSource,
+            boolean syncResultsNow,
+            String triggerType
+    ) {
         int totalRaces = 0;
         int totalDistances = 0;
         int totalFinishers = 0;
@@ -47,7 +66,9 @@ public class RaceDiscoveryService {
 
         for (RaceDiscoverySource source : discoverySources) {
             try {
-                List<DiscoveredRace> discoveredRaces = source.discoverRaces(maxEventsPerSource);
+                List<DiscoveredRace> discoveredRaces = historicalArchive
+                        ? source.discoverHistoricalArchive(yearsBack, maxEventsPerSource)
+                        : source.discoverRaces(maxEventsPerSource);
                 int sourceRaces = 0;
                 int sourceFinishers = 0;
 
