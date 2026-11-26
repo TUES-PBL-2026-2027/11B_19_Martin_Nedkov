@@ -7,6 +7,8 @@ public record AuthUserDto(
         String email,
         String displayName,
         String role,
+        boolean emailVerified,
+        boolean mailConfigured,
         String claimedRunnerSlug,
         String claimedRunnerName
 ) {

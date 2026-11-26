@@ -6,7 +6,7 @@ This document summarizes the relational database architecture, normalization, in
 
 ## 1. Normalization (1NF → 2NF → 3NF)
 
-All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, `08_race_series_and_surfaces.sql`, and `09_claims_and_runner_hub.sql` satisfy Third Normal Form (3NF):
+All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, and `15_email_verification_and_password_reset.sql` satisfy Third Normal Form (3NF):
 
 1. **First Normal Form (1NF):**
    - Every column holds an atomic value (durations are stored as integer milliseconds `finish_time_ms` / `elapsed_ms`, not comma-separated or unparsed strings).
@@ -26,7 +26,8 @@ All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `race_series` | `PK (id)` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')` |
 | `races` | `PK (id)`, `FK series_id → race_series(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')`; `status IN ('upcoming', 'live', 'completed', 'cancelled')`; `edition_year BETWEEN 1950 AND 2100` |
 | `race_distances` | `PK (id)`, `FK race_id → races(id) ON DELETE CASCADE` | `distance_km > 0`; `elevation_gain_m >= 0`; `UNIQUE (race_id, label)` |
-| `users` | `PK (id)` | `email` `UNIQUE`; `role IN ('runner', 'organizer', 'admin')` |
+| `users` | `PK (id)` | `email` `UNIQUE`; `role IN ('runner', 'organizer', 'admin')`; `email_verified BOOLEAN` |
+| `auth_tokens` | `PK (id)`, `FK user_id → users(id) ON DELETE CASCADE` | `token_type IN ('email_verify', 'password_reset')`; stores SHA-256 `code_hash` with `expires_at` and single-use `used_at` |
 | `runners` | `PK (id)`, `FK user_id → users(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `user_id` `UNIQUE`; `strava_athlete_id` `UNIQUE`; `gender IN ('M', 'F', 'Other')`; `birth_year BETWEEN 1920 AND 2025` |
 | `results` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE`, `FK runner_id → runners(id) ON DELETE RESTRICT` | `status IN ('registered', 'running', 'finished', 'dnf', 'dns', 'dsq')`; `finish_time_ms IS NULL OR finish_time_ms > 0`; `UNIQUE (race_distance_id, runner_id)`; `UNIQUE (race_distance_id, bib_number)` |
 | `checkpoints` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `distance_km >= 0`; `order_index > 0`; `UNIQUE (race_distance_id, order_index)` |
@@ -52,7 +53,7 @@ All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 
 ## 3. Indexing Strategy
 
-**100% of Foreign Keys** across all 12 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`, `08_race_series_and_surfaces.sql`, and `09_claims_and_runner_hub.sql`:
+**100% of Foreign Keys** across all 13 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, and `15_email_verification_and_password_reset.sql`:
 
 | Index Name | Table & Columns / Expression | Query Pattern Accelerated |
 |---|---|---|
@@ -80,6 +81,7 @@ All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `idx_claim_requests_runner_id` / `user_id` / `reviewed_by` | `claim_requests` FK indexes + partial unique `(runner_id, user_id) WHERE status = 'pending'` | Full FK coverage & single-pending-claim enforcement |
 | `idx_runners_*_trgm` & `idx_races_name_trgm` | `GIN (... gin_trgm_ops)` (`pg_trgm` extension) | Sub-10ms substring `ILIKE '%query%'` search across Cyrillic & Latin runner/club/race names |
 | `idx_runners_directory_fast` | `runners (is_hidden, races_count DESC, full_name ASC)` | Instant paginated Runners Hub sorting using trigger-maintained `runners.races_count` (`trg_results_sync_runner_races_count`) |
+| `idx_auth_tokens_user_type` & `idx_auth_tokens_active_hash` | `auth_tokens (user_id, token_type, created_at DESC)` + partial `(code_hash) WHERE used_at IS NULL` | FK index on `auth_tokens.user_id`, 60s resend cooldown checks, and fast single-use SHA-256 code lookup |
 
 ---
 

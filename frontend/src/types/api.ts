@@ -186,6 +186,8 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: string;
+  emailVerified: boolean;
+  mailConfigured: boolean;
   claimedRunnerSlug: string | null;
   claimedRunnerName: string | null;
 }
@@ -193,6 +195,11 @@ export interface AuthUser {
 export interface AuthResponse {
   token: string;
   user: AuthUser;
+}
+
+export interface AuthMessage {
+  message: string;
+  emailSent: boolean;
 }
 
 export interface StravaStatus {

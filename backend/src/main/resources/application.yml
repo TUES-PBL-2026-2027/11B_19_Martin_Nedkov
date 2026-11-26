@@ -28,3 +28,7 @@ app:
     jwt-secret: ${JWT_SECRET:runscore-bg-dev-secret-change-in-production-min-32-bytes}
     token-ttl-hours: ${JWT_TTL_HOURS:168}
     admin-emails: ${ADMIN_EMAILS:}
+  mail:
+    resend-api-key: ${RESEND_API_KEY:}
+    brevo-api-key: ${BREVO_API_KEY:}
+    from-email: ${MAIL_FROM:RunHub Bulgaria <onboarding@resend.dev>}

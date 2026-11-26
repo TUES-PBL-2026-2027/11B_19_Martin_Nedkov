@@ -2,15 +2,23 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api, clearStoredToken, getStoredToken, setStoredToken } from '../api/client';
 import type { AuthUser } from '../types/api';
 
+export type AuthModalMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
+
+export interface AuthModalPrefill {
+  email?: string;
+  code?: string;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   authModalOpen: boolean;
-  authMode: 'login' | 'register';
-  openAuthModal: (mode?: 'login' | 'register') => void;
+  authMode: AuthModalMode;
+  authPrefill: AuthModalPrefill | null;
+  openAuthModal: (mode?: AuthModalMode, prefill?: AuthModalPrefill) => void;
   closeAuthModal: () => void;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, displayName: string) => Promise<void>;
+  register: (email: string, password: string, displayName: string) => Promise<AuthUser>;
   logout: () => void;
   refreshMe: () => Promise<void>;
 }
@@ -21,7 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken()));
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<AuthModalMode>('login');
+  const [authPrefill, setAuthPrefill] = useState<AuthModalPrefill | null>(null);
 
   const refreshMe = useCallback(async () => {
     if (!getStoredToken()) {
@@ -44,10 +53,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshMe();
   }, [refreshMe]);
 
-  const openAuthModal = useCallback((mode: 'login' | 'register' = 'login') => {
-    setAuthMode(mode);
-    setAuthModalOpen(true);
+  // Detect one-click email verification or password reset links in the URL
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verifyEmail = params.get('verifyEmail');
+    const resetEmail = params.get('resetEmail');
+    const code = params.get('code') ?? '';
+
+    if (verifyEmail) {
+      setAuthPrefill({ email: verifyEmail, code });
+      setAuthMode('verify');
+      setAuthModalOpen(true);
+      params.delete('verifyEmail');
+      params.delete('code');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    } else if (resetEmail) {
+      setAuthPrefill({ email: resetEmail, code });
+      setAuthMode('reset');
+      setAuthModalOpen(true);
+      params.delete('resetEmail');
+      params.delete('code');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
   }, []);
+
+  const openAuthModal = useCallback(
+    (mode: AuthModalMode = 'login', prefill?: AuthModalPrefill) => {
+      setAuthMode(mode);
+      setAuthPrefill(prefill ?? null);
+      setAuthModalOpen(true);
+    },
+    []
+  );
 
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
@@ -64,7 +103,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await api.register({ email, password, displayName });
     setStoredToken(res.token);
     setUser(res.user);
-    setAuthModalOpen(false);
+    if (!res.user.emailVerified) {
+      setAuthPrefill({ email: res.user.email });
+      setAuthMode('verify');
+      setAuthModalOpen(true);
+    } else {
+      setAuthModalOpen(false);
+    }
+    return res.user;
   }, []);
 
   const logout = useCallback(() => {
@@ -79,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         authModalOpen,
         authMode,
+        authPrefill,
         openAuthModal,
         closeAuthModal,
         login,

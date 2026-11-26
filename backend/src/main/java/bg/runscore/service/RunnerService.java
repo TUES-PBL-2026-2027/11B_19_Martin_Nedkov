@@ -21,6 +21,7 @@ import bg.runscore.dto.RunnerProfileDto;
 import bg.runscore.dto.RunnerSummaryDto;
 import bg.runscore.dto.UpdateRunnerProfileRequest;
 import bg.runscore.repository.RunnerRepository;
+import bg.runscore.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,9 +34,21 @@ import java.util.UUID;
 public class RunnerService {
 
     private final RunnerRepository runnerRepository;
+    private final UserRepository userRepository;
 
-    public RunnerService(RunnerRepository runnerRepository) {
+    public RunnerService(RunnerRepository runnerRepository, UserRepository userRepository) {
         this.runnerRepository = runnerRepository;
+        this.userRepository = userRepository;
+    }
+
+    private void requireVerifiedEmail(AuthenticatedUser actor) {
+        userRepository.findById(actor.userId()).ifPresent(account -> {
+            if (!account.emailVerified()) {
+                throw new ForbiddenException(
+                        "Please verify your email address first before claiming a runner profile."
+                );
+            }
+        });
     }
 
     public List<RunnerSummaryDto> searchRunners(String query) {
@@ -91,6 +104,7 @@ public class RunnerService {
 
     @Transactional
     public RunnerProfileDto claimRunner(String slug, ClaimRunnerRequest request, AuthenticatedUser actor) {
+        requireVerifiedEmail(actor);
         Runner runner = findRunnerOrThrow(slug);
 
         if (runner.isOwnedBy(actor.userId())) {
@@ -135,6 +149,7 @@ public class RunnerService {
 
     @Transactional
     public RunnerProfileDto claimRunnerWithGpx(String slug, GpxClaimRequest request, AuthenticatedUser actor) {
+        requireVerifiedEmail(actor);
         Runner runner = findRunnerOrThrow(slug);
 
         if (runner.isOwnedBy(actor.userId())) {
@@ -181,6 +196,7 @@ public class RunnerService {
             ManualClaimRequest request,
             AuthenticatedUser actor
     ) {
+        requireVerifiedEmail(actor);
         Runner runner = findRunnerOrThrow(slug);
 
         if (runner.isOwnedBy(actor.userId())) {

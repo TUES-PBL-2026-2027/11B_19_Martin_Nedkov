@@ -25,7 +25,8 @@ public class PostgresUserRepository implements UserRepository {
             return Optional.empty();
         }
         return jdbcClient.sql("""
-                        SELECT id, email, password_hash, display_name, role, created_at
+                        SELECT id, email, password_hash, display_name, role,
+                               email_verified, email_verified_at, created_at
                         FROM users
                         WHERE LOWER(email) = LOWER(:email)
                         LIMIT 1
@@ -38,7 +39,8 @@ public class PostgresUserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findById(UUID id) {
         return jdbcClient.sql("""
-                        SELECT id, email, password_hash, display_name, role, created_at
+                        SELECT id, email, password_hash, display_name, role,
+                               email_verified, email_verified_at, created_at
                         FROM users
                         WHERE id = :id
                         """)
@@ -48,16 +50,25 @@ public class PostgresUserRepository implements UserRepository {
     }
 
     @Override
-    public UserAccount createUser(String email, String passwordHash, String displayName, String role) {
+    public UserAccount createUser(
+            String email,
+            String passwordHash,
+            String displayName,
+            String role,
+            boolean emailVerified
+    ) {
         return jdbcClient.sql("""
-                        INSERT INTO users (email, password_hash, display_name, role)
-                        VALUES (:email, :passwordHash, :displayName, :role)
-                        RETURNING id, email, password_hash, display_name, role, created_at
+                        INSERT INTO users (email, password_hash, display_name, role, email_verified, email_verified_at)
+                        VALUES (:email, :passwordHash, :displayName, :role, :emailVerified,
+                                CASE WHEN :emailVerified THEN NOW() ELSE NULL END)
+                        RETURNING id, email, password_hash, display_name, role,
+                                  email_verified, email_verified_at, created_at
                         """)
                 .param("email", email.trim().toLowerCase())
                 .param("passwordHash", passwordHash)
                 .param("displayName", displayName.trim())
                 .param("role", role)
+                .param("emailVerified", emailVerified)
                 .query(this::mapUser)
                 .single();
     }
@@ -68,12 +79,107 @@ public class PostgresUserRepository implements UserRepository {
                         UPDATE users
                         SET role = :role
                         WHERE id = :id
-                        RETURNING id, email, password_hash, display_name, role, created_at
+                        RETURNING id, email, password_hash, display_name, role,
+                                  email_verified, email_verified_at, created_at
                         """)
                 .param("id", id)
                 .param("role", role)
                 .query(this::mapUser)
                 .single();
+    }
+
+    @Override
+    public UserAccount markEmailVerified(UUID id) {
+        return jdbcClient.sql("""
+                        UPDATE users
+                        SET email_verified = TRUE,
+                            email_verified_at = COALESCE(email_verified_at, NOW())
+                        WHERE id = :id
+                        RETURNING id, email, password_hash, display_name, role,
+                                  email_verified, email_verified_at, created_at
+                        """)
+                .param("id", id)
+                .query(this::mapUser)
+                .single();
+    }
+
+    @Override
+    public void updatePasswordHash(UUID id, String passwordHash) {
+        jdbcClient.sql("""
+                        UPDATE users
+                        SET password_hash = :passwordHash
+                        WHERE id = :id
+                        """)
+                .param("id", id)
+                .param("passwordHash", passwordHash)
+                .update();
+    }
+
+    @Override
+    public void invalidateUnusedTokens(UUID userId, String tokenType) {
+        jdbcClient.sql("""
+                        UPDATE auth_tokens
+                        SET used_at = NOW()
+                        WHERE user_id = :userId
+                          AND token_type = :tokenType
+                          AND used_at IS NULL
+                        """)
+                .param("userId", userId)
+                .param("tokenType", tokenType)
+                .update();
+    }
+
+    @Override
+    public void createAuthToken(UUID userId, String tokenType, String codeHash, OffsetDateTime expiresAt) {
+        jdbcClient.sql("""
+                        INSERT INTO auth_tokens (user_id, token_type, code_hash, expires_at)
+                        VALUES (:userId, :tokenType, :codeHash, :expiresAt)
+                        """)
+                .param("userId", userId)
+                .param("tokenType", tokenType)
+                .param("codeHash", codeHash)
+                .param("expiresAt", expiresAt)
+                .update();
+    }
+
+    @Override
+    public Optional<OffsetDateTime> findLatestTokenCreatedAt(UUID userId, String tokenType) {
+        return jdbcClient.sql("""
+                        SELECT created_at
+                        FROM auth_tokens
+                        WHERE user_id = :userId
+                          AND token_type = :tokenType
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """)
+                .param("userId", userId)
+                .param("tokenType", tokenType)
+                .query(OffsetDateTime.class)
+                .optional();
+    }
+
+    @Override
+    public boolean consumeValidAuthToken(UUID userId, String tokenType, String codeHash) {
+        int updated = jdbcClient.sql("""
+                        UPDATE auth_tokens
+                        SET used_at = NOW()
+                        WHERE id = (
+                            SELECT id
+                            FROM auth_tokens
+                            WHERE user_id = :userId
+                              AND token_type = :tokenType
+                              AND code_hash = :codeHash
+                              AND used_at IS NULL
+                              AND expires_at > NOW()
+                            ORDER BY created_at DESC
+                            LIMIT 1
+                        )
+                        """)
+                .param("userId", userId)
+                .param("tokenType", tokenType)
+                .param("codeHash", codeHash)
+                .update();
+        return updated > 0;
     }
 
     private UserAccount mapUser(ResultSet rs, int rowNum) throws SQLException {
@@ -83,6 +189,8 @@ public class PostgresUserRepository implements UserRepository {
                 rs.getString("password_hash"),
                 rs.getString("display_name"),
                 rs.getString("role"),
+                rs.getBoolean("email_verified"),
+                rs.getObject("email_verified_at", OffsetDateTime.class),
                 rs.getObject("created_at", OffsetDateTime.class)
         );
     }

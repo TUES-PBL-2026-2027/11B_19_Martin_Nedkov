@@ -9,6 +9,8 @@ public record UserAccount(
         String passwordHash,
         String displayName,
         String role,
+        boolean emailVerified,
+        OffsetDateTime emailVerifiedAt,
         OffsetDateTime createdAt
 ) {
 }

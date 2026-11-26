@@ -2,10 +2,14 @@ package bg.runscore.controller;
 
 import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.auth.JwtTokenService;
+import bg.runscore.dto.AuthMessageDto;
 import bg.runscore.dto.AuthResponseDto;
 import bg.runscore.dto.AuthUserDto;
+import bg.runscore.dto.ForgotPasswordRequest;
 import bg.runscore.dto.LoginRequest;
 import bg.runscore.dto.RegisterRequest;
+import bg.runscore.dto.ResetPasswordRequest;
+import bg.runscore.dto.VerifyEmailRequest;
 import bg.runscore.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -46,5 +50,37 @@ public class AuthController {
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
         return authService.getCurrentUser(actor);
+    }
+
+    @PostMapping("/verify-email")
+    public AuthMessageDto verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = null;
+        try {
+            actor = jwtTokenService.parseOptionalBearer(authorizationHeader).orElse(null);
+        } catch (RuntimeException ignored) {
+            // Allow verifying via email + code even if the caller holds a stale token
+        }
+        return authService.verifyEmail(request, actor);
+    }
+
+    @PostMapping("/resend-verification")
+    public AuthMessageDto resendVerification(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
+        return authService.resendVerificationEmail(actor);
+    }
+
+    @PostMapping("/forgot-password")
+    public AuthMessageDto forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        return authService.requestPasswordReset(request);
+    }
+
+    @PostMapping("/reset-password")
+    public AuthMessageDto resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        return authService.resetPassword(request);
     }
 }

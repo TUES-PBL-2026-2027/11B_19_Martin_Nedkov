@@ -1,5 +1,6 @@
 package bg.runscore.domain;
 
+import bg.runscore.domain.auth.AuthCodeGenerator;
 import bg.runscore.domain.auth.AuthenticatedUser;
 import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.domain.auth.PasswordHasher;
@@ -84,5 +85,19 @@ class AuthSecurityTest {
                 .isInstanceOf(ForbiddenException.class);
         assertThat(jwtService.requireOrganizerOrAdmin("Bearer " + organizerToken).role()).isEqualTo("organizer");
         assertThat(jwtService.requireOrganizerOrAdmin("Bearer " + adminToken).role()).isEqualTo("admin");
+    }
+
+    @Test
+    void authCodeGeneratorProducesSixDigitCodesAndDomainSeparatedHashes() {
+        String code = AuthCodeGenerator.generateSixDigitCode();
+        assertThat(code).matches("\\d{6}");
+
+        assertThat(AuthCodeGenerator.normalizeCode(" 123-456 ")).isEqualTo("123456");
+
+        String verifyHash = AuthCodeGenerator.hashCode("email_verify", "123456");
+        String resetHash = AuthCodeGenerator.hashCode("password_reset", "123456");
+        assertThat(verifyHash).hasSize(64);
+        assertThat(verifyHash).isNotEqualTo(resetHash);
+        assertThat(AuthCodeGenerator.hashCode("email_verify", "123456")).isEqualTo(verifyHash);
     }
 }

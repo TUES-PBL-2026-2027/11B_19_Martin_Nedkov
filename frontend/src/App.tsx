@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthModal } from './components/AuthModal';
+import { EmailVerificationBanner } from './components/EmailVerificationBanner';
 import { Navbar } from './components/Navbar';
 import { AuthProvider } from './context/AuthContext';
 import { RaceDetailPage } from './pages/RaceDetailPage';
@@ -14,6 +15,7 @@ export function App() {
       <BrowserRouter>
         <div className="min-h-screen bg-[#F5F6F8] pb-24 text-neutral-900 sm:pb-12">
           <Navbar />
+          <EmailVerificationBanner />
           <AuthModal />
           <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-4 sm:py-7">
             <Routes>

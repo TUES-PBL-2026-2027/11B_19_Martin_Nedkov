@@ -1,4 +1,5 @@
 import type {
+  AuthMessage,
   AuthResponse,
   AuthUser,
   BackfillStatus,
@@ -137,6 +138,37 @@ export const api = {
 
   me(): Promise<AuthUser> {
     return request<AuthUser>('/api/auth/me');
+  },
+
+  verifyEmail(payload: { email?: string; code: string }): Promise<AuthMessage> {
+    return request<AuthMessage>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  resendVerification(): Promise<AuthMessage> {
+    return request<AuthMessage>('/api/auth/resend-verification', {
+      method: 'POST',
+    });
+  },
+
+  forgotPassword(email: string): Promise<AuthMessage> {
+    return request<AuthMessage>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  resetPassword(payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<AuthMessage> {
+    return request<AuthMessage>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   listRaces(params?: { status?: string; surface?: string; q?: string }): Promise<RaceSummary[]> {
