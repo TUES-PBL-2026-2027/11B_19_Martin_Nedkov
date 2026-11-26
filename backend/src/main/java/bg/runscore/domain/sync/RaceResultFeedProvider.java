@@ -20,6 +20,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,7 +33,7 @@ import java.util.regex.Pattern;
  * Official timing adapter for my.raceresult.com (used by Race Timing BG / Run Bulgaria,
  * Sofia Marathon, Varna Marathon, Plovdiv Marathon, Balkan Cross Country Championships, etc.).
  * Accepts either a direct /results/list JSON URL or a standard https://my.raceresult.com/{eventId}/results
- * URL (with optional #contest={id}&list={name} fragment).
+ * URL (with optional #contest={id[,id2...]}&list={name} fragment).
  */
 @Component
 public class RaceResultFeedProvider implements TimingFeedProvider {
@@ -40,6 +42,12 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
     private static final Pattern CLOCK_TIME_PATTERN = Pattern.compile("^\\d{1,2}:\\d{2}(?::\\d{2})?(?:[.,]\\d{1,3})?$");
     private static final Pattern YEAR_PATTERN = Pattern.compile("^(19[3-9]\\d|20[0-2]\\d)$");
     private static final Pattern DIGITS_ONLY = Pattern.compile("^\\d{1,6}$");
+    private static final Pattern HASH_KEY_PATTERN = Pattern.compile("^#(\\d+)_(.*)$");
+
+    private static final Set<String> GENERIC_NON_CONTEST_LABELS = Set.of(
+            "male", "female", "men", "women", "m", "f", "мъже", "жени",
+            "finished", "finish", "dns", "dnf", "dsq", "overall", "all"
+    );
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -85,15 +93,15 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         }
 
         try {
-            String dataJson;
+            List<ParsedResultRow> rows;
             String lowerPath = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
             if (lowerPath.contains("/results/list") || lowerPath.contains("/rrpublish/data/list")) {
-                dataJson = httpGet(uri);
+                String dataJson = httpGet(uri);
+                rows = parseResultListJson(dataJson);
             } else {
-                dataJson = fetchFromEventPage(uri);
+                rows = fetchRowsFromEventPage(uri);
             }
 
-            List<ParsedResultRow> rows = parseResultListJson(dataJson);
             return new SyncPayload(
                     rows,
                     List.of(),
@@ -107,14 +115,14 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         }
     }
 
-    private String fetchFromEventPage(URI eventUri) throws IOException, InterruptedException {
+    private List<ParsedResultRow> fetchRowsFromEventPage(URI eventUri) throws IOException, InterruptedException {
         Matcher idMatcher = EVENT_ID_PATTERN.matcher(eventUri.getPath() == null ? "" : eventUri.getPath());
         if (!idMatcher.find()) {
             throw new IllegalArgumentException("Could not find numeric RaceResult event ID in URL: " + eventUri);
         }
         String eventId = idMatcher.group(1);
         String fragment = eventUri.getFragment() == null ? "" : eventUri.getFragment();
-        String requestedContest = extractFragmentParam(fragment, "contest");
+        String requestedContestRaw = extractFragmentParam(fragment, "contest");
         String requestedList = extractFragmentParam(fragment, "list");
 
         URI configUri = URI.create(
@@ -133,21 +141,99 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 ? "https://my.raceresult.com"
                 : (serverHost.startsWith("http") ? serverHost : "https://" + serverHost);
 
-        String contestParam = (requestedContest != null && !requestedContest.isBlank()) ? requestedContest : "0";
-        String listName = (requestedList != null && !requestedList.isBlank())
-                ? requestedList
-                : pickBestResultListName(config, contestParam);
+        Map<String, String> contestNamesById = extractContestNames(config);
+        Set<String> requestedContestIds = parseRequestedContestIds(requestedContestRaw);
 
-        String encodedList = URLEncoder.encode(listName, StandardCharsets.UTF_8);
-        String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8);
-        URI listUri = URI.create(
-                baseUrl + "/" + eventId
-                        + "/results/list?key=" + encodedKey
-                        + "&listname=" + encodedList
-                        + "&page=results&contest=" + URLEncoder.encode(contestParam, StandardCharsets.UTF_8)
-                        + "&r=all&l=0"
-        );
-        return httpGet(listUri);
+        // Group requested contests by the chosen result list so Contest="0" combined lists
+        // are fetched only once, while per-contest lists are fetched per contest.
+        Map<String, Set<String>> contestsByList = new LinkedHashMap<>();
+        if (requestedContestIds.isEmpty()) {
+            String listName = (requestedList != null && !requestedList.isBlank())
+                    ? requestedList
+                    : pickBestResultListName(config, "0");
+            contestsByList.put(listName, Set.of());
+        } else {
+            for (String cid : requestedContestIds) {
+                String listName = (requestedList != null && !requestedList.isBlank())
+                        ? requestedList
+                        : pickBestResultListName(config, cid);
+                contestsByList.computeIfAbsent(listName, k -> new LinkedHashSet<>()).add(cid);
+            }
+        }
+
+        List<ParsedResultRow> combined = new ArrayList<>();
+        Set<String> seenRunners = new HashSet<>();
+        Set<String> seenBibs = new HashSet<>();
+
+        for (Map.Entry<String, Set<String>> entry : contestsByList.entrySet()) {
+            String listName = entry.getKey();
+            Set<String> batchContests = entry.getValue();
+            String contestQueryParam = batchContests.size() == 1 ? batchContests.iterator().next() : "0";
+
+            String encodedList = URLEncoder.encode(listName, StandardCharsets.UTF_8);
+            String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8);
+            URI listUri = URI.create(
+                    baseUrl + "/" + eventId
+                            + "/results/list?key=" + encodedKey
+                            + "&listname=" + encodedList
+                            + "&page=results&contest=" + URLEncoder.encode(contestQueryParam, StandardCharsets.UTF_8)
+                            + "&r=all&l=0"
+            );
+            String dataJson = httpGet(listUri);
+            List<ParsedResultRow> parsed = parseResultListJson(dataJson, batchContests, contestNamesById);
+            for (ParsedResultRow row : parsed) {
+                String norm = BulgarianTransliterator.normalizeName(row.fullName());
+                if (norm.isEmpty() || !seenRunners.add(norm)) {
+                    continue;
+                }
+                String safeBib = (row.bibNumber() != null && seenBibs.add(row.bibNumber())) ? row.bibNumber() : null;
+                combined.add(new ParsedResultRow(
+                        safeBib,
+                        row.fullName(),
+                        row.gender(),
+                        row.birthYear(),
+                        row.club(),
+                        row.category(),
+                        row.status(),
+                        row.finishTime()
+                ));
+            }
+        }
+
+        if (combined.isEmpty()) {
+            throw new IllegalStateException("No finished runner rows found in my.raceresult.com payload.");
+        }
+        return combined;
+    }
+
+    private Map<String, String> extractContestNames(JsonNode config) {
+        Map<String, String> map = new LinkedHashMap<>();
+        JsonNode contests = config.path("contests");
+        if (contests.isObject()) {
+            Iterator<Map.Entry<String, JsonNode>> fields = contests.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                String label = entry.getValue().asText("").trim();
+                if (!label.isEmpty()) {
+                    map.put(entry.getKey().trim(), label);
+                }
+            }
+        }
+        return map;
+    }
+
+    private Set<String> parseRequestedContestIds(String raw) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (raw == null || raw.isBlank()) {
+            return ids;
+        }
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty() && !"0".equals(trimmed)) {
+                ids.add(trimmed);
+            }
+        }
+        return ids;
     }
 
     private String pickBestResultListName(JsonNode config, String contestId) {
@@ -212,6 +298,20 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
      * Supports flat arrays under "data" as well as nested gender/contest maps (e.g. {"#1_5 km":{"#1_Female":[[...]]}}).
      */
     public List<ParsedResultRow> parseResultListJson(String json) throws IOException {
+        return parseResultListJson(json, Set.of(), Map.of());
+    }
+
+    /**
+     * Parses RaceResult /results/list JSON while isolating only {@code requestedContestIds}
+     * whenever the payload returns all contests grouped at the top level of {@code data}
+     * (common on RaceResult lists configured with {@code Contest: "0"}, such as Balkan Cross Country
+     * Championships and Race Timing BG multi-distance events).
+     */
+    public List<ParsedResultRow> parseResultListJson(
+            String json,
+            Set<String> requestedContestIds,
+            Map<String, String> contestNamesById
+    ) throws IOException {
         if (json == null || json.isBlank()) {
             throw new IllegalArgumentException("Empty JSON received from my.raceresult.com");
         }
@@ -223,7 +323,26 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         Set<String> seenRunners = new HashSet<>();
         Set<String> seenBibs = new HashSet<>();
 
-        collectRows(dataNode, null, fieldHints, rows, seenRunners, seenBibs);
+        boolean filterByContest = requestedContestIds != null && !requestedContestIds.isEmpty() && dataNode.isObject();
+        Map<String, String> topLevelKeyToContestId = filterByContest
+                ? matchTopLevelContestKeys(dataNode, contestNamesById)
+                : Map.of();
+
+        if (filterByContest && !topLevelKeyToContestId.isEmpty()) {
+            Iterator<Map.Entry<String, JsonNode>> fields = dataNode.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                String key = entry.getKey();
+                String matchedContestId = topLevelKeyToContestId.get(key);
+                if (matchedContestId == null || !requestedContestIds.contains(matchedContestId)) {
+                    continue; // Strictly skip other contests so distances never mix!
+                }
+                String cleanContestLabel = stripHashPrefix(key);
+                collectRows(entry.getValue(), key, cleanContestLabel, fieldHints, rows, seenRunners, seenBibs);
+            }
+        } else {
+            collectRows(dataNode, null, null, fieldHints, rows, seenRunners, seenBibs);
+        }
 
         if (rows.isEmpty()) {
             throw new IllegalStateException("No finished runner rows found in my.raceresult.com payload.");
@@ -231,9 +350,84 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         return rows;
     }
 
+    /**
+     * Maps top-level JSON keys in {@code data} (such as {@code "#1_Junior Women"} or {@code "#2_10 km"})
+     * to their contest IDs from {@code config.contests}. Returns an empty map when the top-level keys
+     * are NOT contest buckets (for example, gender buckets {@code "#1_Male"} / {@code "#2_Female"} on
+     * a single-contest list whose contests are {@code "42 km"} / {@code "21 km"}).
+     */
+    private Map<String, String> matchTopLevelContestKeys(JsonNode dataNode, Map<String, String> contestNamesById) {
+        if (contestNamesById == null || contestNamesById.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> normalizedNameToId = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : contestNamesById.entrySet()) {
+            String norm = normalizeGroupLabel(e.getValue());
+            if (!norm.isEmpty()) {
+                normalizedNameToId.putIfAbsent(norm, e.getKey());
+            }
+        }
+
+        Map<String, String> matched = new LinkedHashMap<>();
+        int exactNameMatches = 0;
+        Iterator<Map.Entry<String, JsonNode>> fields = dataNode.fields();
+        while (fields.hasNext()) {
+            String key = fields.next().getKey();
+            Matcher m = HASH_KEY_PATTERN.matcher(key);
+            String keyNum = m.matches() ? m.group(1) : null;
+            String keyLabel = m.matches() ? m.group(2).trim() : key.trim();
+            String normLabel = normalizeGroupLabel(keyLabel);
+
+            String matchedId = null;
+            if (keyNum != null && contestNamesById.containsKey(keyNum)) {
+                String expectedNorm = normalizeGroupLabel(contestNamesById.get(keyNum));
+                if (!expectedNorm.isEmpty() && (expectedNorm.equals(normLabel)
+                        || normLabel.contains(expectedNorm)
+                        || expectedNorm.contains(normLabel))) {
+                    matchedId = keyNum;
+                    exactNameMatches++;
+                }
+            }
+            if (matchedId == null && normalizedNameToId.containsKey(normLabel)) {
+                matchedId = normalizedNameToId.get(normLabel);
+                exactNameMatches++;
+            }
+            if (matchedId == null) {
+                for (Map.Entry<String, String> ce : contestNamesById.entrySet()) {
+                    String cn = normalizeGroupLabel(ce.getValue());
+                    if (cn.length() >= 3 && !GENERIC_NON_CONTEST_LABELS.contains(normLabel)
+                            && (normLabel.contains(cn) || cn.contains(normLabel))) {
+                        matchedId = ce.getKey();
+                        exactNameMatches++;
+                        break;
+                    }
+                }
+            }
+            if (matchedId != null) {
+                matched.put(key, matchedId);
+            }
+        }
+
+        return exactNameMatches > 0 ? matched : Map.of();
+    }
+
+    private String stripHashPrefix(String key) {
+        if (key == null) return "";
+        Matcher m = HASH_KEY_PATTERN.matcher(key.trim());
+        return m.matches() ? m.group(2).trim() : key.trim();
+    }
+
+    private String normalizeGroupLabel(String raw) {
+        if (raw == null) return "";
+        return raw.toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{Nd}]+", " ")
+                .trim();
+    }
+
     private void collectRows(
             JsonNode node,
             String groupHint,
+            String contestCategoryHint,
             List<String> fieldHints,
             List<ParsedResultRow> out,
             Set<String> seenRunners,
@@ -243,13 +437,15 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
 
         if (node.isArray()) {
             if (!node.isEmpty() && node.get(0).isValueNode()) {
-                ParsedResultRow parsed = parseArrayRow(node, groupHint, fieldHints, seenRunners, seenBibs);
+                ParsedResultRow parsed = parseArrayRow(
+                        node, groupHint, contestCategoryHint, fieldHints, seenRunners, seenBibs
+                );
                 if (parsed != null) {
                     out.add(parsed);
                 }
             } else {
                 for (JsonNode child : node) {
-                    collectRows(child, groupHint, fieldHints, out, seenRunners, seenBibs);
+                    collectRows(child, groupHint, contestCategoryHint, fieldHints, out, seenRunners, seenBibs);
                 }
             }
         } else if (node.isObject()) {
@@ -257,10 +453,16 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
                 String key = entry.getKey();
+                String lowerKey = stripHashPrefix(key).toLowerCase(Locale.ROOT);
+                // Skip non-finisher sub-buckets (DNS / DNF / DSQ / incomplete laps)
+                if (lowerKey.equals("dns") || lowerKey.equals("dnf") || lowerKey.equals("dsq")
+                        || lowerKey.startsWith("lap") || lowerKey.contains("did not")) {
+                    continue;
+                }
                 String combinedHint = (groupHint == null || groupHint.isBlank())
                         ? key
                         : (key == null || key.isBlank() ? groupHint : groupHint + " " + key);
-                collectRows(entry.getValue(), combinedHint, fieldHints, out, seenRunners, seenBibs);
+                collectRows(entry.getValue(), combinedHint, contestCategoryHint, fieldHints, out, seenRunners, seenBibs);
             }
         }
     }
@@ -268,6 +470,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
     private ParsedResultRow parseArrayRow(
             JsonNode rowNode,
             String groupHint,
+            String contestCategoryHint,
             List<String> fieldHints,
             Set<String> seenRunners,
             Set<String> seenBibs
@@ -302,7 +505,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // 2. Find runner full name (explicitly skip NATION.IOCNAME / country columns!)
+        // 2. Find runner full name (explicitly skip NATION.IOCNAME / COUNTRY.IOCNAME columns!)
         String fullName = null;
         int nameIdx = findNameHintIndex(fieldHints);
         int firstIdx = findHintIndex(fieldHints, "firstname", "first name");
@@ -401,6 +604,8 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         int catIdx = findHintIndex(fieldHints, "ag_rank_name", "agegroup", "category", "категория");
         if (catIdx >= 0 && catIdx < cells.size() && !cells.get(catIdx).isBlank()) {
             category = cells.get(catIdx);
+        } else if (contestCategoryHint != null && !contestCategoryHint.isBlank()) {
+            category = contestCategoryHint;
         } else {
             category = gender.getDbValue();
         }
@@ -440,7 +645,8 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         for (String needle : needles) {
             for (int i = 0; i < hints.size(); i++) {
                 String h = hints.get(i);
-                if (h.contains("nation") || h.contains("ioc") || h.contains("club") || h.contains("team") || h.contains("ag_")) {
+                if (h.contains("nation") || h.contains("country") || h.contains("ioc") || h.contains("club")
+                        || h.contains("team") || h.contains("ag_")) {
                     continue;
                 }
                 if (h.contains(needle)) {
@@ -500,10 +706,10 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         if (strict != Gender.OTHER) return strict;
         if (raw == null) return Gender.OTHER;
         String lower = raw.toLowerCase(Locale.ROOT);
-        if (lower.contains("women") || lower.contains("female") || lower.contains("жени") || lower.contains("жена")) {
+        if (lower.contains("women") || lower.contains("female") || lower.contains("жени") || lower.contains("жена") || lower.contains("девойк")) {
             return Gender.F;
         }
-        if (lower.contains("men") || lower.contains("male") || lower.contains("мъже") || lower.contains("мъж")) {
+        if (lower.contains("men") || lower.contains("male") || lower.contains("мъже") || lower.contains("мъж") || lower.contains("юнош")) {
             return Gender.M;
         }
         return Gender.OTHER;

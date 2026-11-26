@@ -186,10 +186,21 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
             long flagshipSofiaCount = queryCount(
                     stmt, "SELECT COUNT(*) FROM races WHERE slug LIKE 'bgmajor-%'"
             );
+            long emptyCompletedRtbg = queryCount(stmt, """
+                    SELECT COUNT(*) FROM (
+                        SELECT r.id
+                        FROM races r
+                        JOIN race_distances rd ON rd.race_id = r.id
+                        LEFT JOIN results res ON res.race_distance_id = rd.id
+                        WHERE r.slug LIKE 'rtbg%' AND r.status = 'completed'
+                        GROUP BY r.id
+                        HAVING COUNT(res.id) = 0
+                    ) t
+                    """);
 
-            if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagshipMarathons={})...",
-                        raceCount, fiveKmCount, flagshipSofiaCount);
+            if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L || emptyCompletedRtbg > 0L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagshipMarathons={}, emptyRtbg={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount, emptyCompletedRtbg);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);

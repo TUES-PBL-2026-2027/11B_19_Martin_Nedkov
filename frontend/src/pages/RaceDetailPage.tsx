@@ -174,6 +174,8 @@ export function RaceDetailPage() {
 
   const finishedEntries = leaderboard.filter((e) => e.finishTimeMs !== null);
   const leaderTimeMs = finishedEntries[0]?.finishTimeMs ?? null;
+  const getDisplayRank = (entry: LeaderboardEntry): number | null =>
+    genderFilter ? (entry.genderRank ?? entry.overallRank) : entry.overallRank;
   const showPodium =
     !boardLoading && viewMode === 'leaderboard' && !search.trim() && page === 1 && finishedEntries.length >= 2;
   const podiumEntries = finishedEntries.slice(0, 3);
@@ -660,7 +662,7 @@ export function RaceDetailPage() {
                   >
                     <div className="flex items-center justify-between">
                       <span className={`inline-flex items-center gap-1 text-xs font-extrabold ${labelColor}`}>
-                        <Medal className="h-3.5 w-3.5" /> #{entry.overallRank} Place
+                        <Medal className="h-3.5 w-3.5" /> #{getDisplayRank(entry)} Place
                       </span>
                       <span className="font-mono-time text-xs text-neutral-400">
                         {entry.bibNumber ? `#${entry.bibNumber}` : ''}
@@ -720,7 +722,9 @@ export function RaceDetailPage() {
                     : 'No official results recorded for this distance yet.'}
                 </div>
               ) : (
-                pagedLeaderboard.map((row) => (
+                pagedLeaderboard.map((row) => {
+                  const displayRank = getDisplayRank(row);
+                  return (
                   <div
                     key={`${row.resultId}-m`}
                     className="flex items-center justify-between gap-2.5 px-3.5 py-3"
@@ -728,14 +732,14 @@ export function RaceDetailPage() {
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono-time text-xs font-extrabold ${
-                          row.overallRank === 1
+                          displayRank === 1
                             ? 'bg-amber-100 text-[#B45309]'
-                            : row.overallRank !== null && row.overallRank <= 3
+                            : displayRank !== null && displayRank <= 3
                               ? 'bg-neutral-200 text-neutral-900'
                               : 'bg-neutral-100 text-neutral-500'
                         }`}
                       >
-                        {row.overallRank ?? row.status.toUpperCase()}
+                        {displayRank ?? row.status.toUpperCase()}
                       </span>
                       <div className="min-w-0">
                         <Link
@@ -795,7 +799,8 @@ export function RaceDetailPage() {
                       )}
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -866,20 +871,22 @@ export function RaceDetailPage() {
                       </td>
                     </tr>
                   ) : (
-                    pagedLeaderboard.map((row) => (
+                    pagedLeaderboard.map((row) => {
+                      const displayRank = getDisplayRank(row);
+                      return (
                       <tr key={row.resultId} className="hover:bg-neutral-50">
                         <td className="px-4 py-3 font-mono-time text-xs font-extrabold">
-                          {row.overallRank ? (
+                          {displayRank ? (
                             <span
                               className={
-                                row.overallRank === 1
+                                displayRank === 1
                                   ? 'text-[#B45309]'
-                                  : row.overallRank <= 3
+                                  : displayRank <= 3
                                     ? 'text-neutral-900'
                                     : 'text-neutral-500'
                               }
                             >
-                              {row.overallRank}
+                              {displayRank}
                             </span>
                           ) : (
                             <span className="uppercase text-neutral-400">{row.status}</span>
@@ -899,11 +906,15 @@ export function RaceDetailPage() {
                         </td>
                         <td className="px-4 py-3 text-xs text-neutral-600">
                           <span>{row.category ?? row.gender}</span>
-                          {row.genderRank && (
+                          {genderFilter && row.overallRank && row.overallRank !== displayRank ? (
+                            <span className="ml-1.5 text-neutral-400">
+                              (Overall #{row.overallRank})
+                            </span>
+                          ) : !genderFilter && row.genderRank ? (
                             <span className="ml-1.5 text-neutral-400">
                               ({row.gender} #{row.genderRank})
                             </span>
-                          )}
+                          ) : null}
                         </td>
                         <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
                           {row.finishTimeFormatted ?? '—'}
@@ -946,7 +957,8 @@ export function RaceDetailPage() {
                           )}
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>

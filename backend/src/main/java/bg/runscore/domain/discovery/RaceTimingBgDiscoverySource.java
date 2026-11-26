@@ -202,56 +202,136 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
             return List.of();
         }
         try {
-            JsonNode root = objectMapper.readTree(configJson);
-            JsonNode contests = root.path("contests");
-            if (!contests.isObject()) {
-                return List.of();
-            }
-
-            Map<String, DiscoveredRace.DiscoveredDistance> byLabel = new LinkedHashMap<>();
-            String fallbackContestId = null;
-            String fallbackContestLabel = null;
-
-            Iterator<Map.Entry<String, JsonNode>> fields = contests.fields();
-            while (fields.hasNext() && byLabel.size() < 5) {
-                Map.Entry<String, JsonNode> entry = fields.next();
-                String contestId = entry.getKey();
-                String contestLabel = entry.getValue().asText("").trim();
-                if (contestLabel.isBlank() || ResultSanityValidator.isNonRunningRoute(contestLabel)) {
-                    continue;
-                }
-                String lowerLabel = contestLabel.toLowerCase(Locale.ROOT);
-                if (lowerLabel.contains("team") || lowerLabel.contains("отбор")) {
-                    continue;
-                }
-                BigDecimal km = parseDistanceKm(contestLabel);
-                if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
-                    if (fallbackContestId == null || lowerLabel.contains("open") || lowerLabel.contains("индивид")) {
-                        fallbackContestId = contestId;
-                        fallbackContestLabel = contestLabel;
-                    }
-                    continue;
-                }
-                String cleanLabel = km.stripTrailingZeros().toPlainString() + " km";
-                String feedUrl = "https://my.raceresult.com/" + eventId + "/results#contest=" + contestId;
-                byLabel.putIfAbsent(cleanLabel, new DiscoveredRace.DiscoveredDistance(
-                        cleanLabel, km, estimateElevation(km, surface), "my-raceresult", feedUrl
-                ));
-            }
-
-            if (byLabel.isEmpty() && fallbackContestId != null) {
-                BigDecimal fallbackKm = inferFallbackDistanceKm(eventName + " " + fallbackContestLabel, surface);
-                String label = fallbackKm.stripTrailingZeros().toPlainString() + " km";
-                String feedUrl = "https://my.raceresult.com/" + eventId + "/results#contest=" + fallbackContestId;
-                byLabel.put(label, new DiscoveredRace.DiscoveredDistance(
-                        label, fallbackKm, estimateElevation(fallbackKm, surface), "my-raceresult", feedUrl
-                ));
-            }
-
-            return new ArrayList<>(byLabel.values());
+            return parseRaceResultContests(eventId, eventName, surface, configJson);
         } catch (Exception ex) {
             log.debug("Could not inspect RaceResult config for {}: {}", eventId, ex.getMessage());
             return List.of();
+        }
+    }
+
+    /**
+     * Extracts individual running distances from a {@code my.raceresult.com} config payload.
+     * Supports explicit km/m labels, cross-country lap counts (e.g. Balkan Cross Country Championships
+     * 4/6/8/10 km), and merges multiple contests sharing the same distance via {@code #contest=id1,id2}.
+     */
+    public List<DiscoveredRace.DiscoveredDistance> parseRaceResultContests(
+            String eventId,
+            String eventName,
+            RaceSurface surface,
+            String configJson
+    ) throws IOException {
+        JsonNode root = objectMapper.readTree(configJson);
+        JsonNode contests = root.path("contests");
+        if (!contests.isObject()) {
+            return List.of();
+        }
+
+        // Inspect split counts per contest (used when contest names omit distance, e.g. "Junior Women", "Men U23")
+        Map<String, Integer> lapCountByContest = new LinkedHashMap<>();
+        JsonNode splits = root.path("splits");
+        if (splits.isArray()) {
+            for (JsonNode split : splits) {
+                String cId = split.path("Contest").asText("").trim();
+                String sName = split.path("Name").asText("").trim().toLowerCase(Locale.ROOT);
+                if (cId.isEmpty() || "0".equals(cId)) continue;
+                if (sName.startsWith("lap") || sName.equals("finish")) {
+                    lapCountByContest.merge(cId, 1, Integer::sum);
+                }
+            }
+        }
+
+        Map<String, ContestDistanceGroup> byLabel = new LinkedHashMap<>();
+        String fallbackContestId = null;
+        String fallbackContestLabel = null;
+
+        Iterator<Map.Entry<String, JsonNode>> fields = contests.fields();
+        while (fields.hasNext() && byLabel.size() < 12) {
+            Map.Entry<String, JsonNode> entry = fields.next();
+            String contestId = entry.getKey().trim();
+            String contestLabel = entry.getValue().asText("").trim();
+            if (contestLabel.isBlank() || ResultSanityValidator.isNonRunningRoute(contestLabel)) {
+                continue;
+            }
+            String lowerLabel = contestLabel.toLowerCase(Locale.ROOT);
+            if (lowerLabel.contains("team") || lowerLabel.contains("отбор")) {
+                continue;
+            }
+            BigDecimal km = parseDistanceKm(contestLabel);
+            if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
+                km = inferContestDistanceKm(contestId, contestLabel, surface, lapCountByContest);
+            }
+            if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
+                if (fallbackContestId == null || lowerLabel.contains("open") || lowerLabel.contains("индивид")) {
+                    fallbackContestId = contestId;
+                    fallbackContestLabel = contestLabel;
+                }
+                continue;
+            }
+            String cleanLabel = km.stripTrailingZeros().toPlainString() + " km";
+            BigDecimal resolvedKm = km;
+            byLabel.computeIfAbsent(cleanLabel, k -> new ContestDistanceGroup(cleanLabel, resolvedKm))
+                    .contestIds.add(contestId);
+        }
+
+        if (byLabel.isEmpty() && fallbackContestId != null) {
+            BigDecimal fallbackKm = inferFallbackDistanceKm(eventName + " " + fallbackContestLabel, surface);
+            String label = fallbackKm.stripTrailingZeros().toPlainString() + " km";
+            ContestDistanceGroup group = new ContestDistanceGroup(label, fallbackKm);
+            group.contestIds.add(fallbackContestId);
+            byLabel.put(label, group);
+        }
+
+        List<DiscoveredRace.DiscoveredDistance> result = new ArrayList<>();
+        for (ContestDistanceGroup group : byLabel.values()) {
+            String feedUrl = "https://my.raceresult.com/" + eventId
+                    + "/results#contest=" + String.join(",", group.contestIds);
+            result.add(new DiscoveredRace.DiscoveredDistance(
+                    group.label, group.km, estimateElevation(group.km, surface), "my-raceresult", feedUrl
+            ));
+        }
+        return result;
+    }
+
+    private BigDecimal inferContestDistanceKm(
+            String contestId,
+            String contestLabel,
+            RaceSurface surface,
+            Map<String, Integer> lapCountByContest
+    ) {
+        if (surface != RaceSurface.CROSS_COUNTRY) {
+            return null;
+        }
+        // Standard Cross Country championships use 1 km loops (Lap1..LapN + Finish -> N+1 km)
+        Integer laps = lapCountByContest.get(contestId);
+        if (laps != null && laps >= 2 && laps <= 12) {
+            return BigDecimal.valueOf(laps);
+        }
+        String lower = contestLabel.toLowerCase(Locale.ROOT);
+        boolean isWomen = lower.contains("women") || lower.contains("female")
+                || lower.contains("жени") || lower.contains("девойк");
+        boolean isMen = !isWomen && (lower.contains("men") || lower.contains("male")
+                || lower.contains("мъже") || lower.contains("юнош"));
+        if (lower.contains("u16") || lower.contains("под 16")) return new BigDecimal("2");
+        if (lower.contains("u18") || lower.contains("под 18")) return isWomen ? new BigDecimal("3") : new BigDecimal("4");
+        if (lower.contains("u20") || lower.contains("junior") || lower.contains("юнош") || lower.contains("девойк")) {
+            return isWomen ? new BigDecimal("4") : new BigDecimal("6");
+        }
+        if (lower.contains("u23") || lower.contains("под 23")) {
+            return isWomen ? new BigDecimal("6") : new BigDecimal("8");
+        }
+        if (isWomen) return new BigDecimal("8");
+        if (isMen) return new BigDecimal("10");
+        return null;
+    }
+
+    private static final class ContestDistanceGroup {
+        final String label;
+        final BigDecimal km;
+        final List<String> contestIds = new ArrayList<>();
+
+        ContestDistanceGroup(String label, BigDecimal km) {
+            this.label = label;
+            this.km = km;
         }
     }
 
@@ -290,6 +370,7 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         return decoded
                 .replaceAll("\\s*[-–—|]\\s*Времеизмерване.*$", "")
                 .replaceAll("\\s*[-–—|]\\s*Race Timing BG.*$", "")
+                .replaceAll("\\s*[-–—|]\\s*(?:Results|Резултати)\\s*$", "")
                 .trim();
     }
 
