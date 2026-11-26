@@ -311,7 +311,8 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             if (val > 250.0) return null;
             return fromSlug;
         }
-        return race.distances().isEmpty() ? new BigDecimal("10.00") : race.distances().get(0).distanceKm();
+        // Do NOT silently invent "10 km" for timed/unknown routes with no distance in text or slug
+        return null;
     }
 
     private BigDecimal extractKmFromLabel(String text) {

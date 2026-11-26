@@ -281,6 +281,12 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Бегач")).isTrue();
         assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Unknown Runner")).isTrue();
         assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Слави Савов")).isFalse();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Danube 24h Run 2026")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Wolf Backyard Ultra 2025")).isTrue();
+        assertThat(ResultSanityValidator.hasNonRunningSportKeyword("BUSINESS RUN SOFIA 2026")).isTrue();
+        // 5 hours for a 10 km winner (30:00/km) must be rejected as a timed ultra / wrong distance
+        assertThat(ResultSanityValidator.isPlausibleWinnerTime(new java.math.BigDecimal("10.0"), 5L * 3600L * 1000L)).isFalse();
+        assertThat(ResultSanityValidator.isPlausibleWinnerTime(new java.math.BigDecimal("10.0"), 34L * 60L * 1000L)).isTrue();
 
         TracksportCalendarDiscoverySource ts = new TracksportCalendarDiscoverySource();
         DiscoveredRace stub = new DiscoveredRace(

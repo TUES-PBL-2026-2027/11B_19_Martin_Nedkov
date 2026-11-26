@@ -24,7 +24,9 @@ public final class ResultSanityValidator {
             "triathlon", "триатлон", "tri legend", "aquathlon", "акватлон", "swimrun",
             "олимпийска дистанция", "спринтова дистанция",
             "ски и дъски", "snowboard", "сноуборд", "ски алпиниз",
-            "relay", "щафета", "shhafeta", "swim", "плув",
+            "relay", "щафета", "shhafeta", "business run", "бизнес рън",
+            "backyard", "24h", "12h", "48h", "last man standing", "стената run",
+            "swim", "плув",
             "уличен фитнес", "street fitness", "фитнес", "fitness",
             "canicross", "каникрос", "dog", "поход", "hike"
     );
@@ -75,9 +77,10 @@ public final class ResultSanityValidator {
                 return true;
             }
         }
-        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", and "Tri" (Triathlon) tokens
+        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", "6h", and "Tri" (Triathlon) tokens
         for (String token : NON_LETTER_DIGIT.split(lower)) {
             if (token.equals("dh") || token.equals("uci") || token.equals("ski") || token.equals("ски")
+                    || token.equals("6h") || token.equals("12h") || token.equals("24h") || token.equals("48h")
                     || token.equals("tri") || (token.endsWith("tri") && token.length() >= 6 && !token.contains("trail"))) {
                 return true;
             }
@@ -130,6 +133,22 @@ public final class ResultSanityValidator {
         double secondsPerKm = (ms / 1000.0) / km;
         double minSecondsPerKm = minPlausibleSecondsPerKm(km);
         return secondsPerKm >= minSecondsPerKm;
+    }
+
+    /**
+     * Checks that the fastest finisher (#1 Place) of a fixed-distance race isn't impossibly slow
+     * (which happens when a 6h/12h/24h timed ultra or backyard ultra gets imported under a fallback
+     * 10 km label, making the earliest 5-hour dropout appear as #1 at 30:00 /km).
+     */
+    public static boolean isPlausibleWinnerTime(BigDecimal distanceKm, long fastestFinishMs) {
+        if (distanceKm == null || distanceKm.compareTo(BigDecimal.ZERO) <= 0 || fastestFinishMs <= 0) {
+            return true;
+        }
+        double km = distanceKm.doubleValue();
+        double secondsPerKm = (fastestFinishMs / 1000.0) / km;
+        // Even on a brutal vertical mountain climb, #1 Place finishes well under 18:00 /km (or 14:00 /km for <=15 km)
+        double maxWinnerSecondsPerKm = km <= 15.0 ? 840.0 : (km <= 50.0 ? 1080.0 : 1320.0);
+        return secondsPerKm <= maxWinnerSecondsPerKm;
     }
 
     public static double minPlausibleSecondsPerKm(double km) {

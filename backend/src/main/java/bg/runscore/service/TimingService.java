@@ -109,18 +109,30 @@ public class TimingService {
         // entire batch rather than polluting the leaderboard with only the slowest tail riders!
         int totalFinishedInBatch = 0;
         int rejectedFinishedInBatch = 0;
+        long fastestValidMs = Long.MAX_VALUE;
         for (ParsedResultRow row : rows) {
             if (row.finishTime() != null) {
                 totalFinishedInBatch++;
+                if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
+                    continue;
+                }
                 if (ResultSanityValidator.isNonRunningRoute(row.category())
                         || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
                     rejectedFinishedInBatch++;
+                } else {
+                    fastestValidMs = Math.min(fastestValidMs, row.finishTime().toMillis());
                 }
             }
         }
         if (totalFinishedInBatch >= 10 && rejectedFinishedInBatch * 2 > totalFinishedInBatch) {
             log.warn("[SanityGate] Aborting batch for {} ({} km): {}/{} finished rows failed running sanity checks (likely cycling/non-running or wrong distance).",
                     raceSlug, distanceKm, rejectedFinishedInBatch, totalFinishedInBatch);
+            return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
+        }
+        if (totalFinishedInBatch >= 5 && fastestValidMs < Long.MAX_VALUE
+                && !ResultSanityValidator.isPlausibleWinnerTime(distanceKm, fastestValidMs)) {
+            log.warn("[SanityGate] Aborting batch for {} ({} km): fastest finisher time ({} ms) is implausibly slow for a fixed-distance race (likely a 6h/12h/24h timed or backyard ultra).",
+                    raceSlug, distanceKm, fastestValidMs);
             return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
         }
 
