@@ -46,6 +46,10 @@ export function clearStoredToken(): void {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
@@ -56,22 +60,58 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-  });
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 4 : 1;
+  const retryDelaysMs = [2000, 4000, 6000];
 
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
     try {
-      const err = (await res.json()) as { message?: string };
-      if (err.message) message = err.message;
-    } catch {
-      // keep default error message
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers,
+        signal: init?.signal ?? controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        return (await res.json()) as T;
+      }
+
+      if (method === 'GET' && [502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
+        await sleep(retryDelaysMs[attempt] ?? 4000);
+        continue;
+      }
+
+      let message = `Request failed (${res.status})`;
+      try {
+        const err = (await res.json()) as { message?: string };
+        if (err.message) message = err.message;
+      } catch {
+        // keep default error message
+      }
+      throw new Error(message);
+    } catch (err) {
+      clearTimeout(timeoutId);
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      const isNetworkError = err instanceof TypeError || isAbort;
+      if (method === 'GET' && isNetworkError && attempt < maxAttempts - 1) {
+        await sleep(retryDelaysMs[attempt] ?? 4000);
+        continue;
+      }
+      lastError =
+        isNetworkError
+          ? new Error('Server is waking up — please refresh in a few seconds.')
+          : err instanceof Error
+            ? err
+            : new Error('Request failed');
+      break;
     }
-    throw new Error(message);
   }
-  return (await res.json()) as T;
+
+  throw lastError ?? new Error('Request failed');
 }
 
 export const api = {

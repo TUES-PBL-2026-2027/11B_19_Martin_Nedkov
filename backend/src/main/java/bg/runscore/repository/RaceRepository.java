@@ -29,6 +29,8 @@ public interface RaceRepository {
 
     Optional<RaceDistance> findDistanceById(UUID distanceId);
 
+    boolean hasFinishedResults(UUID raceDistanceId);
+
     Optional<Checkpoint> findCheckpointById(UUID checkpointId);
 
     Race createRace(String slug, CreateRaceRequest request);

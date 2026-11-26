@@ -160,12 +160,12 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
 
         String rrEventId = extractFirst(html, RRPUBLISH_ID_PATTERN);
         List<DiscoveredRace.DiscoveredDistance> distances = (fetchContests && !rrEventId.isEmpty() && status == RaceStatus.COMPLETED)
-                ? fetchRaceResultContests(rrEventId, surface)
+                ? fetchRaceResultContests(rrEventId, displayName, surface)
                 : List.of();
 
         if (distances.isEmpty()) {
             BigDecimal guessedKm = parseDistanceKm(displayName);
-            BigDecimal km = guessedKm != null ? guessedKm : new BigDecimal("10.00");
+            BigDecimal km = guessedKm != null ? guessedKm : inferFallbackDistanceKm(displayName, surface);
             String label = km.stripTrailingZeros().toPlainString() + " km";
             String feedKey = (!rrEventId.isEmpty() && status == RaceStatus.COMPLETED) ? "my-raceresult" : null;
             String feedUrl = feedKey != null ? "https://my.raceresult.com/" + rrEventId + "/results" : null;
@@ -191,7 +191,11 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         );
     }
 
-    private List<DiscoveredRace.DiscoveredDistance> fetchRaceResultContests(String eventId, RaceSurface surface) {
+    private List<DiscoveredRace.DiscoveredDistance> fetchRaceResultContests(
+            String eventId,
+            String eventName,
+            RaceSurface surface
+    ) {
         String configJson = fetch("https://my.raceresult.com/" + eventId + "/results/config?lang=en");
         if (configJson == null || configJson.isBlank()) {
             return List.of();
@@ -204,6 +208,9 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
             }
 
             Map<String, DiscoveredRace.DiscoveredDistance> byLabel = new LinkedHashMap<>();
+            String fallbackContestId = null;
+            String fallbackContestLabel = null;
+
             Iterator<Map.Entry<String, JsonNode>> fields = contests.fields();
             while (fields.hasNext() && byLabel.size() < 5) {
                 Map.Entry<String, JsonNode> entry = fields.next();
@@ -212,8 +219,16 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
                 if (contestLabel.isBlank() || ResultSanityValidator.isNonRunningRoute(contestLabel)) {
                     continue;
                 }
+                String lowerLabel = contestLabel.toLowerCase(Locale.ROOT);
+                if (lowerLabel.contains("team") || lowerLabel.contains("отбор")) {
+                    continue;
+                }
                 BigDecimal km = parseDistanceKm(contestLabel);
                 if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
+                    if (fallbackContestId == null || lowerLabel.contains("open") || lowerLabel.contains("индивид")) {
+                        fallbackContestId = contestId;
+                        fallbackContestLabel = contestLabel;
+                    }
                     continue;
                 }
                 String cleanLabel = km.stripTrailingZeros().toPlainString() + " km";
@@ -222,11 +237,35 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
                         cleanLabel, km, estimateElevation(km, surface), "my-raceresult", feedUrl
                 ));
             }
+
+            if (byLabel.isEmpty() && fallbackContestId != null) {
+                BigDecimal fallbackKm = inferFallbackDistanceKm(eventName + " " + fallbackContestLabel, surface);
+                String label = fallbackKm.stripTrailingZeros().toPlainString() + " km";
+                String feedUrl = "https://my.raceresult.com/" + eventId + "/results#contest=" + fallbackContestId;
+                byLabel.put(label, new DiscoveredRace.DiscoveredDistance(
+                        label, fallbackKm, estimateElevation(fallbackKm, surface), "my-raceresult", feedUrl
+                ));
+            }
+
             return new ArrayList<>(byLabel.values());
         } catch (Exception ex) {
             log.debug("Could not inspect RaceResult config for {}: {}", eventId, ex.getMessage());
             return List.of();
         }
+    }
+
+    private BigDecimal inferFallbackDistanceKm(String text, RaceSurface surface) {
+        String lower = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        if (lower.contains("vertical") || lower.contains("вертикал")) {
+            return new BigDecimal("1.50");
+        }
+        if (lower.contains("копитото") || lower.contains("изкачване")) {
+            return new BigDecimal("5.00");
+        }
+        if (surface == RaceSurface.CROSS_COUNTRY) {
+            return new BigDecimal("6.00");
+        }
+        return new BigDecimal("10.00");
     }
 
     private void extractEventUrls(String html, Set<String> out, int maxToCollect) {

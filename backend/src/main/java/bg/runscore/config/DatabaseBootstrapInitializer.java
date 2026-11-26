@@ -14,19 +14,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 /**
  * Bootstraps an empty managed cloud PostgreSQL database (Render, Neon, Railway)
- * from db/init/*.sql when app.db.auto-init=true, applies idempotent post-init
- * migrations (06_+), reconciles canonical race series, and optionally kicks off
- * background Bulgarian race discovery.
+ * from db/init/*.sql when app.db.auto-init=true, tracks applied migrations in
+ * schema_migrations so restarts stay fast, and runs series reconciliation &
+ * race discovery asynchronously so HTTP port binding is never delayed.
  */
 @Component
 public class DatabaseBootstrapInitializer implements InitializingBean {
@@ -60,11 +63,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     public void afterPropertiesSet() throws Exception {
         if (autoInit) {
             initializeSchemaIfNeeded();
-            try {
-                raceRepository.reconcileRaceSeries();
-            } catch (Exception ex) {
-                log.warn("Race series reconciliation skipped: {}", ex.getMessage());
-            }
+            scheduleSeriesReconciliationIfNeeded();
         }
         if (discoverOnStartup) {
             triggerInitialDiscoveryIfNeeded();
@@ -82,32 +81,89 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
             boolean hasRacesTable = regclassExists(conn, "public.races");
             boolean hasUsersTable = regclassExists(conn, "public.users");
 
+            ensureMigrationsTable(conn);
+            Set<String> applied = loadAppliedMigrations(conn);
+
             if (!hasRacesTable) {
                 List<Path> scripts = listSqlScripts(sqlDir);
                 log.info("Empty database detected. Executing {} init SQL scripts from {}...", scripts.size(), sqlDir);
                 for (Path script : scripts) {
                     executeSqlFile(conn, script);
+                    markMigrationApplied(conn, script.getFileName().toString());
                 }
                 log.info("Database schema and seed initialization completed.");
             } else if (!hasUsersTable) {
                 List<Path> incrementalScripts = listSqlScripts(sqlDir).stream()
                         .filter(p -> extractScriptNumber(p.getFileName().toString()) >= 3)
+                        .filter(p -> !applied.contains(p.getFileName().toString()))
                         .toList();
-                log.info("Missing users table detected. Applying {} incremental SQL scripts...", incrementalScripts.size());
                 for (Path script : incrementalScripts) {
                     executeSqlFile(conn, script);
+                    markMigrationApplied(conn, script.getFileName().toString());
                 }
-                log.info("Incremental SQL migrations completed.");
             } else {
-                log.info("Database schema already initialized (races & users tables present); applying idempotent maintenance scripts.");
-                List<Path> postScripts = listSqlScripts(sqlDir).stream()
+                List<Path> pendingPostScripts = listSqlScripts(sqlDir).stream()
                         .filter(p -> extractScriptNumber(p.getFileName().toString()) >= 6)
+                        .filter(p -> !applied.contains(p.getFileName().toString()))
                         .toList();
-                for (Path script : postScripts) {
-                    executeSqlFile(conn, script);
+                if (pendingPostScripts.isEmpty()) {
+                    log.info("Database schema up-to-date (all post-init migrations already applied).");
+                } else {
+                    log.info("Applying {} pending post-init SQL migrations...", pendingPostScripts.size());
+                    for (Path script : pendingPostScripts) {
+                        executeSqlFile(conn, script);
+                        markMigrationApplied(conn, script.getFileName().toString());
+                    }
                 }
             }
         }
+    }
+
+    private void ensureMigrationsTable(Connection conn) throws SQLException {
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        filename   TEXT PRIMARY KEY,
+                        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+        }
+    }
+
+    private Set<String> loadAppliedMigrations(Connection conn) throws SQLException {
+        Set<String> names = new HashSet<>();
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT filename FROM schema_migrations")) {
+            while (rs.next()) {
+                names.add(rs.getString(1));
+            }
+        }
+        return names;
+    }
+
+    private void markMigrationApplied(Connection conn, String filename) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO schema_migrations (filename) VALUES (?) ON CONFLICT (filename) DO NOTHING"
+        )) {
+            ps.setString(1, filename);
+            ps.executeUpdate();
+        }
+    }
+
+    private void scheduleSeriesReconciliationIfNeeded() {
+        CompletableFuture.runAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM races WHERE series_id IS NULL")) {
+                long unlinked = rs.next() ? rs.getLong(1) : 0L;
+                if (unlinked > 0L) {
+                    log.info("Reconciling {} unlinked races into race_series asynchronously...", unlinked);
+                    raceRepository.reconcileRaceSeries();
+                }
+            } catch (Exception ex) {
+                log.warn("Async race series reconciliation skipped: {}", ex.getMessage());
+            }
+        });
     }
 
     private int extractScriptNumber(String fileName) {
@@ -125,35 +181,36 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     private void triggerInitialDiscoveryIfNeeded() {
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement()) {
-            long raceCount = 0L;
-            try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM races")) {
-                raceCount = rs.next() ? rs.getLong(1) : 0L;
-            }
-            long multiPlatformSources = 0L;
-            try (ResultSet rs = stmt.executeQuery(
-                    "SELECT COUNT(*) FROM sync_sources WHERE provider_key = 'my-raceresult'"
-            )) {
-                multiPlatformSources = rs.next() ? rs.getLong(1) : 0L;
-            }
+            long raceCount = queryCount(stmt, "SELECT COUNT(*) FROM races");
+            long fiveKmCount = queryCount(stmt, "SELECT COUNT(*) FROM races WHERE slug LIKE '5kmrun-%'");
+            long myRaceResultSources = queryCount(
+                    stmt, "SELECT COUNT(*) FROM sync_sources WHERE provider_key = 'my-raceresult'"
+            );
 
-            if (raceCount <= 8L || multiPlatformSources == 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, myRaceResultSources={})...",
-                        raceCount, multiPlatformSources);
+            if (raceCount <= 8L || myRaceResultSources == 0L || fiveKmCount < 80L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, myRaceResult={})...",
+                        raceCount, fiveKmCount, myRaceResultSources);
                 CompletableFuture.runAsync(() -> {
                     try {
-                        Thread.sleep(3000L);
-                        var summary = raceDiscoveryService.discoverAndSyncAll(16, true, "scheduled");
-                        log.info("Initial background race discovery complete: {} races, {} finishers.",
+                        Thread.sleep(4000L);
+                        var summary = raceDiscoveryService.discoverAndSyncAll(35, true, "scheduled");
+                        log.info("Background race discovery complete: {} races, {} finishers.",
                                 summary.racesDiscovered(), summary.finishersImported());
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     } catch (Exception ex) {
-                        log.warn("Initial background race discovery failed: {}", ex.getMessage());
+                        log.warn("Background race discovery failed: {}", ex.getMessage());
                     }
                 });
             }
         } catch (SQLException ex) {
             log.warn("Skipping initial discovery check: {}", ex.getMessage());
+        }
+    }
+
+    private long queryCount(Statement stmt, String sql) throws SQLException {
+        try (ResultSet rs = stmt.executeQuery(sql)) {
+            return rs.next() ? rs.getLong(1) : 0L;
         }
     }
 

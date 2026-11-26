@@ -69,9 +69,9 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
     @Override
     public List<DiscoveredRace> discoverRaces(int maxEvents) {
         List<DiscoveredRace> discovered = new ArrayList<>();
-        // Pull ~4-5 full weekends across all 6 Bulgarian cities (30 events) so regular runners see their history
-        int fiveKmLimit = Math.min(Math.max(24, maxEvents * 2), 50);
-        int xlLimit = Math.max(8, Math.min(14, maxEvents));
+        // Pull ~4-5 months across all 6 Bulgarian cities (up to 120 events across 3 paginated index pages)
+        int fiveKmLimit = Math.min(Math.max(60, maxEvents * 3), 120);
+        int xlLimit = Math.max(10, Math.min(20, maxEvents));
 
         discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
         discovered.addAll(discoverXlEvents(xlLimit));
@@ -80,10 +80,11 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
-        // Pull ~10+ weekends across Bulgaria (up to 70 runs across 2 pages) + XLkmrun trail archive
+        // Pull ~1 full year across all 6 Bulgarian cities (up to 300 events across 6 paginated index pages)
         List<DiscoveredRace> discovered = new ArrayList<>();
-        discovered.addAll(discoverFiveKmEvents(Math.min(Math.max(50, maxEvents * 2), 80)));
-        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 12), 24)));
+        int fiveKmLimit = Math.min(Math.max(180, maxEvents * 5), 300);
+        discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
+        discovered.addAll(discoverXlEvents(Math.min(Math.max(maxEvents, 16), 36)));
         return discovered;
     }
 
@@ -91,12 +92,14 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
         List<DiscoveredRace> results = new ArrayList<>();
         Set<String> urls = new LinkedHashSet<>();
 
-        int pagesNeeded = limit > 50 ? 2 : 1;
+        int pagesNeeded = (int) Math.ceil(limit / 50.0);
         for (int page = 0; page < pagesNeeded && urls.size() < limit; page++) {
             String indexUrl = page == 0 ? FIVE_KM_INDEX_URL : (FIVE_KM_INDEX_URL + "/0/" + (page * 50));
             String indexHtml = fetchHtml(indexUrl);
             if (indexHtml == null) break;
-            urls.addAll(extractUniqueUrls(indexHtml, FIVE_KM_LINK, limit - urls.size()));
+            Set<String> pageUrls = extractUniqueUrls(indexHtml, FIVE_KM_LINK, limit - urls.size());
+            if (pageUrls.isEmpty()) break;
+            urls.addAll(pageUrls);
         }
 
         for (String url : urls) {

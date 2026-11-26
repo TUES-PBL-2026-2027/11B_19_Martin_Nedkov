@@ -2,6 +2,7 @@ package bg.runscore.service;
 
 import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.discovery.RaceDiscoverySource;
+import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.dto.CreateSyncSourceRequest;
 import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncRunDto;
@@ -96,6 +97,9 @@ public class RaceDiscoveryService {
                         );
 
                         if (syncResultsNow) {
+                            if (race.status() == RaceStatus.COMPLETED && raceRepository.hasFinishedResults(distanceId)) {
+                                continue; // Already imported official results for this completed edition
+                            }
                             SyncRunDto run = syncOrchestratorService.triggerSync(syncSource.id(), triggerType);
                             if ("success".equalsIgnoreCase(run.status())) {
                                 sourceFinishers += run.recordsProcessed();

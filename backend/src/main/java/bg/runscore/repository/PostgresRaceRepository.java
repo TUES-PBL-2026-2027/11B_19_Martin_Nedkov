@@ -225,6 +225,21 @@ public class PostgresRaceRepository implements RaceRepository {
     }
 
     @Override
+    public boolean hasFinishedResults(UUID raceDistanceId) {
+        Boolean exists = jdbcClient.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM results
+                            WHERE race_distance_id = :distanceId
+                              AND status = 'finished'
+                        )
+                        """)
+                .param("distanceId", raceDistanceId)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public Optional<Checkpoint> findCheckpointById(UUID checkpointId) {
         return jdbcClient.sql("""
                         SELECT id, race_distance_id, name, distance_km, order_index
