@@ -61,13 +61,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   const method = (init?.method ?? 'GET').toUpperCase();
-  const maxAttempts = method === 'GET' ? 4 : 1;
-  const retryDelaysMs = [2000, 4000, 6000];
+  // Safe to retry ANY method on 502/503/504 or pre-response network failure (server never processed it while asleep)
+  const maxAttempts = 4;
+  const retryDelaysMs = [2500, 5000, 8000];
 
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
     try {
       const res = await fetch(`${API_BASE}${path}`, {
         ...init,
@@ -80,8 +81,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         return (await res.json()) as T;
       }
 
-      if (method === 'GET' && [502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
-        await sleep(retryDelaysMs[attempt] ?? 4000);
+      if ([502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
+        await sleep(retryDelaysMs[attempt] ?? 5000);
         continue;
       }
 
@@ -97,13 +98,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       clearTimeout(timeoutId);
       const isAbort = err instanceof DOMException && err.name === 'AbortError';
       const isNetworkError = err instanceof TypeError || isAbort;
-      if (method === 'GET' && isNetworkError && attempt < maxAttempts - 1) {
-        await sleep(retryDelaysMs[attempt] ?? 4000);
+      if (isNetworkError && attempt < maxAttempts - 1) {
+        // Wake the Render container cleanly before retrying
+        if (method !== 'GET') {
+          await fetch(`${API_BASE}/api/health`).catch(() => {});
+        }
+        await sleep(retryDelaysMs[attempt] ?? 5000);
         continue;
       }
       lastError =
         isNetworkError
-          ? new Error('Server is waking up — please refresh in a few seconds.')
+          ? new Error('Server is waking up — please try again in a few seconds.')
           : err instanceof Error
             ? err
             : new Error('Request failed');
