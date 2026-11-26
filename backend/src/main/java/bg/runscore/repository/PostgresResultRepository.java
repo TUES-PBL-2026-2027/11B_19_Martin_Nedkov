@@ -27,28 +27,78 @@ public class PostgresResultRepository implements ResultRepository {
 
     @Override
     public List<LeaderboardEntryDto> findLeaderboard(String raceSlug, UUID distanceId, String gender, String searchQuery) {
-        StringBuilder sql = new StringBuilder("""
-                SELECT result_id, runner_id, runner_slug, bib_number, runner_name,
-                       gender, club, category, status, distance_label, distance_km,
-                       finish_time_ms, finish_time_formatted, pace_per_km,
-                       overall_rank, gender_rank, category_rank
-                FROM v_race_leaderboard
-                WHERE race_slug = :raceSlug
+        StringBuilder cte = new StringBuilder("""
+                WITH base AS (
+                    SELECT res.id AS result_id,
+                           run.id AS runner_id,
+                           run.slug AS runner_slug,
+                           res.bib_number,
+                           CASE WHEN run.is_hidden THEN 'Hidden Runner' ELSE run.full_name END AS runner_name,
+                           run.gender,
+                           CASE WHEN run.is_hidden THEN NULL ELSE run.club END AS club,
+                           res.category,
+                           res.status,
+                           rd.id AS race_distance_id,
+                           rd.label AS distance_label,
+                           rd.distance_km,
+                           res.finish_time_ms,
+                           format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
+                           format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km,
+                           CASE
+                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN
+                                   RANK() OVER (
+                                       PARTITION BY res.race_distance_id
+                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
+                                                res.finish_time_ms ASC NULLS LAST
+                                   )
+                           END AS overall_rank,
+                           CASE
+                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN
+                                   RANK() OVER (
+                                       PARTITION BY res.race_distance_id, run.gender
+                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
+                                                res.finish_time_ms ASC NULLS LAST
+                                   )
+                           END AS gender_rank,
+                           CASE
+                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL AND res.category IS NOT NULL THEN
+                                   RANK() OVER (
+                                       PARTITION BY res.race_distance_id, res.category
+                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
+                                                res.finish_time_ms ASC NULLS LAST
+                                   )
+                           END AS category_rank
+                    FROM races ra
+                    JOIN race_distances rd ON rd.race_id = ra.id
+                    JOIN results res ON res.race_distance_id = rd.id
+                    JOIN runners run ON run.id = res.runner_id
+                    WHERE ra.slug = :raceSlug
                 """);
 
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("raceSlug", raceSlug);
 
         if (distanceId != null) {
-            sql.append(" AND race_distance_id = :distanceId");
+            cte.append(" AND rd.id = :distanceId");
             params.put("distanceId", distanceId);
         }
+
+        cte.append("""
+                )
+                SELECT result_id, runner_id, runner_slug, bib_number, runner_name,
+                       gender, club, category, status, distance_label, distance_km,
+                       finish_time_ms, finish_time_formatted, pace_per_km,
+                       overall_rank, gender_rank, category_rank
+                FROM base
+                WHERE 1 = 1
+                """);
+
         if (gender != null && !gender.isBlank()) {
-            sql.append(" AND UPPER(gender) = UPPER(:gender)");
+            cte.append(" AND UPPER(gender) = UPPER(:gender)");
             params.put("gender", gender.trim());
         }
         if (searchQuery != null && !searchQuery.isBlank()) {
-            sql.append("""
+            cte.append("""
                      AND (
                          runner_name ILIKE :q
                          OR COALESCE(bib_number, '') ILIKE :q
@@ -58,9 +108,9 @@ public class PostgresResultRepository implements ResultRepository {
             params.put("q", "%" + searchQuery.trim() + "%");
         }
 
-        sql.append(" ORDER BY distance_km ASC, overall_rank ASC NULLS LAST, bib_number ASC NULLS LAST");
+        cte.append(" ORDER BY distance_km ASC, overall_rank ASC NULLS LAST, bib_number ASC NULLS LAST");
 
-        JdbcClient.StatementSpec spec = jdbcClient.sql(sql.toString());
+        JdbcClient.StatementSpec spec = jdbcClient.sql(cte.toString());
         for (Map.Entry<String, Object> entry : params.entrySet()) {
             spec = spec.param(entry.getKey(), entry.getValue());
         }

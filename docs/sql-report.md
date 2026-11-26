@@ -78,6 +78,8 @@ All **12 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `idx_runners_norm_gender_birth` | `runners (normalized_name, gender, birth_year)` | Disambiguated athlete matching during imports (separating same-name runners) |
 | `idx_claim_requests_status_created` | `claim_requests (status, created_at DESC)` | Admin pending profile-claim approval queue |
 | `idx_claim_requests_runner_id` / `user_id` / `reviewed_by` | `claim_requests` FK indexes + partial unique `(runner_id, user_id) WHERE status = 'pending'` | Full FK coverage & single-pending-claim enforcement |
+| `idx_runners_*_trgm` & `idx_races_name_trgm` | `GIN (... gin_trgm_ops)` (`pg_trgm` extension) | Sub-10ms substring `ILIKE '%query%'` search across Cyrillic & Latin runner/club/race names |
+| `idx_runners_directory_fast` | `runners (is_hidden, races_count DESC, full_name ASC)` | Instant paginated Runners Hub sorting using trigger-maintained `runners.races_count` (`trg_results_sync_runner_races_count`) |
 
 ---
 

@@ -33,7 +33,11 @@ public class PostgresRunnerRepository implements RunnerRepository {
             city, club, bio, is_hidden, user_id, claimed_at, strava_athlete_id, strava_connected_at
             """;
 
+    private static final long TOP_CITIES_CACHE_TTL_MS = 10L * 60_000L;
+
     private final JdbcClient jdbcClient;
+    private volatile List<String> cachedTopCities = List.of();
+    private volatile long topCitiesCachedAtMs = 0L;
 
     public PostgresRunnerRepository(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
@@ -42,7 +46,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
     @Override
     public List<Runner> searchRunners(String query, String normalizedQuery) {
         if (query == null || query.isBlank()) {
-            return jdbcClient.sql("SELECT " + RUNNER_COLUMNS + " FROM runners ORDER BY full_name ASC LIMIT 60")
+            return jdbcClient.sql("SELECT " + RUNNER_COLUMNS + " FROM runners WHERE is_hidden = FALSE ORDER BY races_count DESC, full_name ASC LIMIT 30")
                     .query(this::mapRunner)
                     .list();
         }
@@ -53,11 +57,11 @@ public class PostgresRunnerRepository implements RunnerRepository {
                           AND (
                               full_name ILIKE :rawPattern
                               OR normalized_name ILIKE :normPattern
-                              OR COALESCE(club, '') ILIKE :rawPattern
-                              OR COALESCE(city, '') ILIKE :rawPattern
+                              OR club ILIKE :rawPattern
+                              OR city ILIKE :rawPattern
                           )
-                        ORDER BY full_name ASC
-                        LIMIT 60
+                        ORDER BY races_count DESC, full_name ASC
+                        LIMIT 30
                         """)
                 .param("rawPattern", "%" + query.trim() + "%")
                 .param("normPattern", "%" + normalizedQuery + "%")
@@ -87,8 +91,8 @@ public class PostgresRunnerRepository implements RunnerRepository {
                      AND (
                          r.full_name ILIKE :rawPattern
                          OR r.normalized_name ILIKE :normPattern
-                         OR COALESCE(r.club, '') ILIKE :rawPattern
-                         OR COALESCE(r.city, '') ILIKE :rawPattern
+                         OR r.club ILIKE :rawPattern
+                         OR r.city ILIKE :rawPattern
                      )
                     """);
             params.put("rawPattern", "%" + query.trim() + "%");
@@ -99,7 +103,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
             params.put("gender", gender.trim().toUpperCase());
         }
         if (city != null && !city.isBlank() && !"All".equalsIgnoreCase(city.trim())) {
-            where.append(" AND COALESCE(r.city, '') ILIKE :cityPattern ");
+            where.append(" AND r.city ILIKE :cityPattern ");
             params.put("cityPattern", "%" + city.trim() + "%");
         }
         if (claimedOnly) {
@@ -114,17 +118,16 @@ public class PostgresRunnerRepository implements RunnerRepository {
         long totalItems = countSpec.query(Long.class).single();
         int totalPages = Math.max(1, (int) Math.ceil((double) totalItems / safePageSize));
 
+        // Zero LEFT JOIN / GROUP BY: reads trigger-maintained r.races_count + pg_trgm GIN indexes directly
         String itemsSql = """
                 SELECT r.id, r.slug, r.full_name, r.gender, r.birth_year, r.city, r.club,
                        r.is_hidden, (r.user_id IS NOT NULL) AS claimed,
-                       COUNT(res.id) FILTER (WHERE res.status = 'finished')::INTEGER AS races_count
+                       r.races_count
                 FROM runners r
-                LEFT JOIN results res ON res.runner_id = r.id
                 """ + where + """
-                GROUP BY r.id
                 ORDER BY
                     (r.user_id IS NOT NULL) DESC,
-                    COUNT(res.id) FILTER (WHERE res.status = 'finished') DESC,
+                    r.races_count DESC,
                     r.full_name ASC
                 LIMIT :limit OFFSET :offset
                 """;
@@ -150,7 +153,15 @@ public class PostgresRunnerRepository implements RunnerRepository {
                 ))
                 .list();
 
-        List<String> topCities = jdbcClient.sql("""
+        return new RunnerDirectoryPageDto(items, safePage, safePageSize, totalItems, totalPages, getTopCitiesCached());
+    }
+
+    private List<String> getTopCitiesCached() {
+        long now = System.currentTimeMillis();
+        if (now - topCitiesCachedAtMs < TOP_CITIES_CACHE_TTL_MS && !cachedTopCities.isEmpty()) {
+            return cachedTopCities;
+        }
+        List<String> fresh = jdbcClient.sql("""
                         SELECT city
                         FROM runners
                         WHERE is_hidden = FALSE AND city IS NOT NULL AND TRIM(city) <> ''
@@ -160,8 +171,9 @@ public class PostgresRunnerRepository implements RunnerRepository {
                         """)
                 .query(String.class)
                 .list();
-
-        return new RunnerDirectoryPageDto(items, safePage, safePageSize, totalItems, totalPages, topCities);
+        cachedTopCities = fresh;
+        topCitiesCachedAtMs = now;
+        return fresh;
     }
 
     @Override
@@ -482,11 +494,21 @@ public class PostgresRunnerRepository implements RunnerRepository {
     @Override
     public List<RunnerPbDto> findOfficialRacePersonalBests(UUID runnerId) {
         return jdbcClient.sql("""
-                        SELECT distance_km, distance_label, pb_time_ms, pb_formatted,
-                               pb_pace_per_km, race_name, achieved_on
-                        FROM v_runner_pbs
-                        WHERE runner_id = :runnerId
-                        ORDER BY distance_km ASC
+                        SELECT DISTINCT ON (rd.distance_km)
+                               rd.distance_km,
+                               rd.label AS distance_label,
+                               res.finish_time_ms AS pb_time_ms,
+                               format_duration_ms(res.finish_time_ms) AS pb_formatted,
+                               format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pb_pace_per_km,
+                               ra.name AS race_name,
+                               ra.start_date AS achieved_on
+                        FROM results res
+                        JOIN race_distances rd ON rd.id = res.race_distance_id
+                        JOIN races ra ON ra.id = rd.race_id
+                        WHERE res.runner_id = :runnerId
+                          AND res.status = 'finished'
+                          AND res.finish_time_ms IS NOT NULL
+                        ORDER BY rd.distance_km ASC, res.finish_time_ms ASC
                         """)
                 .param("runnerId", runnerId)
                 .query((rs, rowNum) -> new RunnerPbDto(
@@ -634,14 +656,66 @@ public class PostgresRunnerRepository implements RunnerRepository {
 
     @Override
     public List<RunnerHistoryDto> findRaceHistory(UUID runnerId) {
+        // Pre-filter to ONLY the race_distance_ids this runner participated in (via idx_results_runner_id)
+        // before computing window ranks — avoids scanning all 30,000+ rows in v_race_leaderboard!
         return jdbcClient.sql("""
-                        SELECT result_id, race_slug, race_name, start_date, distance_label, distance_km,
-                               bib_number, status, finish_time_formatted, pace_per_km,
-                               overall_rank, gender_rank, category
-                        FROM v_race_leaderboard
-                        WHERE runner_id = :runnerId
-                          AND start_date >= NOW() - INTERVAL '3 years'
-                        ORDER BY start_date DESC
+                        WITH my_results AS (
+                            SELECT res.id AS result_id,
+                                   res.race_distance_id,
+                                   res.bib_number,
+                                   res.status,
+                                   res.finish_time_ms,
+                                   res.category,
+                                   ra.slug AS race_slug,
+                                   ra.name AS race_name,
+                                   ra.start_date,
+                                   rd.label AS distance_label,
+                                   rd.distance_km,
+                                   run.gender
+                            FROM results res
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            JOIN races ra ON ra.id = rd.race_id
+                            JOIN runners run ON run.id = res.runner_id
+                            WHERE res.runner_id = :runnerId
+                              AND ra.start_date >= NOW() - INTERVAL '3 years'
+                        )
+                        SELECT mr.result_id,
+                               mr.race_slug,
+                               mr.race_name,
+                               mr.start_date,
+                               mr.distance_label,
+                               mr.distance_km,
+                               mr.bib_number,
+                               mr.status,
+                               format_duration_ms(mr.finish_time_ms) AS finish_time_formatted,
+                               format_pace_per_km(mr.finish_time_ms, mr.distance_km) AS pace_per_km,
+                               CASE
+                                   WHEN mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
+                                       1 + (
+                                           SELECT COUNT(*)::INTEGER
+                                           FROM results r2
+                                           WHERE r2.race_distance_id = mr.race_distance_id
+                                             AND r2.status = 'finished'
+                                             AND r2.finish_time_ms IS NOT NULL
+                                             AND r2.finish_time_ms < mr.finish_time_ms
+                                       )
+                               END AS overall_rank,
+                               CASE
+                                   WHEN mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
+                                       1 + (
+                                           SELECT COUNT(*)::INTEGER
+                                           FROM results r2
+                                           JOIN runners run2 ON run2.id = r2.runner_id
+                                           WHERE r2.race_distance_id = mr.race_distance_id
+                                             AND r2.status = 'finished'
+                                             AND r2.finish_time_ms IS NOT NULL
+                                             AND r2.finish_time_ms < mr.finish_time_ms
+                                             AND run2.gender = mr.gender
+                                       )
+                               END AS gender_rank,
+                               mr.category
+                        FROM my_results mr
+                        ORDER BY mr.start_date DESC
                         """)
                 .param("runnerId", runnerId)
                 .query((rs, rowNum) -> new RunnerHistoryDto(
