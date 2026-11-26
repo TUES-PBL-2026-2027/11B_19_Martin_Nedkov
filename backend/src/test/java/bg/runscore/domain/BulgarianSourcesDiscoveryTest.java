@@ -3,11 +3,13 @@ package bg.runscore.domain;
 import bg.runscore.domain.discovery.DiscoveredRace;
 import bg.runscore.domain.discovery.KalendarByaganeDiscoverySource;
 import bg.runscore.domain.discovery.RaceTimingBgDiscoverySource;
+import bg.runscore.domain.discovery.RaceTrackingDiscoverySource;
 import bg.runscore.domain.importer.ParsedResultRow;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.domain.sync.RaceResultFeedProvider;
+import bg.runscore.domain.sync.RaceTrackingFeedProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
@@ -219,5 +221,49 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(women8k.get(0).fullName()).isEqualTo("Ivanna CHERESHNYOVSKA");
         assertThat(women8k.get(0).gender()).isEqualTo(Gender.F);
         assertThat(women8k.get(0).category()).isEqualTo("Women");
+    }
+
+    @Test
+    void raceTrackingDiscoversPirinUltraAndParsesOfficialFinishers() {
+        RaceTrackingDiscoverySource discovery = new RaceTrackingDiscoverySource();
+        String indexHtml = """
+                <a href="PirinUltra2026/">Pirin Ultra 2026</a>
+                <a href="nesebartri2026/">NesebarTri 2026</a>
+                <a href="durmitor2024/">Durmitor SkyRace 2024</a>
+                <a href="TryavnaUltra2025/">Tryavna Ultra 2025</a>
+                """;
+        var stubs = discovery.parseIndexHtml(indexHtml, 2024, 10);
+        assertThat(stubs).extracting(RaceTrackingDiscoverySource.EventStub::folder)
+                .containsExactly("PirinUltra2026/", "TryavnaUltra2025/");
+
+        String overviewHtml = """
+                <table>
+                <tr><td><a href="race.php?race_id=520">Pirin Ultra 160</a> 160km / 11000D+ Finished: 32 Race Finished</td></tr>
+                <tr><td><a href="race.php?race_id=523">Pirin Trail 25</a> 25km / 1000D+ Finished: 447 Race Finished</td></tr>
+                </table>
+                """;
+        DiscoveredRace race = discovery.parseEventOverview("PirinUltra2026/", "Pirin Ultra 2026", 2026, overviewHtml);
+        assertThat(race).isNotNull();
+        assertThat(race.city()).isEqualTo("Bansko");
+        assertThat(race.surface()).isEqualTo(RaceSurface.TRAIL);
+        assertThat(race.distances()).hasSize(2);
+        assertThat(race.distances().get(0).elevationGainM()).isEqualTo(11000);
+        assertThat(race.distances().get(1).feedSourceUrl()).endsWith("PirinUltra2026/results.php?race_id=523");
+
+        RaceTrackingFeedProvider feed = new RaceTrackingFeedProvider();
+        String resultsHtml = """
+                <table>
+                <tr class=t4 bgcolor="#e6ffe6"><td>1</td><td>2242<br><div class=t000>BUL</div></td><td class=t5>Kristiyan<br>Ivanov</td><td>M<br>1</td><td></td><td><B>02:10:35</B><div class=t1>24.9 km</div><div class=t0>@ Final</div></td><td>-</td></tr>
+                <tr class=t4 bgcolor="#e6ffe6"><td>2</td><td>2059<br><div class=t000>BUL</div></td><td class=t5>Elena<br>Petrova</td><td>F<br>1</td><td></td><td><B>02:41:12</B><div class=t1>24.9 km</div><div class=t0>@ Final</div></td><td>+ 30:37</td></tr>
+                <tr class=t4><td>-</td><td>2099<br></td><td class=t5>Georgi<br>DNF</td><td>M<br>-</td><td></td><td><B>01:12:00</B><div class=t0>DNF</div></td><td>-</td></tr>
+                </table>
+                """;
+        List<ParsedResultRow> rows = feed.parseResultsHtml(resultsHtml);
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).bibNumber()).isEqualTo("2242");
+        assertThat(rows.get(0).fullName()).isEqualTo("Kristiyan Ivanov");
+        assertThat(rows.get(0).gender()).isEqualTo(Gender.M);
+        assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("02:10:35");
+        assertThat(rows.get(1).gender()).isEqualTo(Gender.F);
     }
 }

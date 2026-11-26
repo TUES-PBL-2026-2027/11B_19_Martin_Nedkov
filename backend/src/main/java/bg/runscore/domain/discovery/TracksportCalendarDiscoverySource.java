@@ -94,10 +94,10 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
         YearMonth current = YearMonth.now();
 
-        // 1. Scan past 4 months first for completed /r/ races with real official results
-        int completedLimit = Math.max(12, maxEvents);
+        // 1. Scan past 8 months first for completed /r/ races with real official results
+        int completedLimit = Math.max(24, maxEvents * 2);
         int completedCount = 0;
-        for (int offset = -4; offset <= -1 && completedCount < completedLimit && bySlug.size() < maxEvents * 2; offset++) {
+        for (int offset = -8; offset <= -1 && completedCount < completedLimit && bySlug.size() < maxEvents * 3; offset++) {
             YearMonth ym = current.plusMonths(offset);
             String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
             String html = fetchHtml(url);
@@ -110,7 +110,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                         completedCount++;
                     }
                 }
-                if (completedCount >= completedLimit || bySlug.size() >= maxEvents * 2) break;
+                if (completedCount >= completedLimit || bySlug.size() >= maxEvents * 3) break;
             }
         }
 
@@ -136,10 +136,11 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
         int monthsBack = Math.min(Math.max(yearsBack, 1), 5) * 12;
+        int limit = Math.min(Math.max(yearsBack * 80, maxEvents * 6), 240);
         Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
         YearMonth current = YearMonth.now();
 
-        for (int offset = -1; offset >= -monthsBack && bySlug.size() < maxEvents; offset--) {
+        for (int offset = -1; offset >= -monthsBack && bySlug.size() < limit; offset--) {
             YearMonth ym = current.plusMonths(offset);
             String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
             String html = fetchHtml(url);
@@ -150,7 +151,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                     DiscoveredRace withRoutes = enrichWithResultRoutes(race);
                     bySlug.putIfAbsent(withRoutes.slug(), withRoutes);
                 }
-                if (bySlug.size() >= maxEvents) break;
+                if (bySlug.size() >= limit) break;
             }
         }
         return new ArrayList<>(bySlug.values());

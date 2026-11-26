@@ -15,8 +15,9 @@ public final class ResultSanityValidator {
 
     private static final List<String> NON_RUNNING_KEYWORDS = List.of(
             "bike", "e-bike", "ebike", "mtb", "cycling", "bicycle", "velo",
-            "вело", "колоезд", "duatlon", "duathlon", "дуатлон",
-            "triathlon", "триатлон", "aquathlon", "акватлон",
+            "вело", "колоезд", "маунтин байк", "downhill", "enduro", "xco", "xcm", "xsm",
+            "last ride", "duatlon", "duathlon", "дуатлон",
+            "triathlon", "триатлон", "aquathlon", "акватлон", "swimrun",
             "relay", "щафета", "swim", "плув", "фитнес", "fitness",
             "canicross", "каникрос", "dog", "поход", "hike"
     );
@@ -43,6 +44,12 @@ public final class ResultSanityValidator {
         String lower = text.toLowerCase(Locale.ROOT);
         for (String kw : NON_RUNNING_KEYWORDS) {
             if (containsKeyword(lower, kw)) {
+                return true;
+            }
+        }
+        // Catch standalone "DH" (Downhill MTB) and "Tri" (Triathlon) tokens without hitting words like "marathon" or "trial"
+        for (String token : NON_LETTER_DIGIT.split(lower)) {
+            if (token.equals("dh") || token.equals("tri") || token.endsWith("tri") && token.length() >= 6 && !token.contains("trail")) {
                 return true;
             }
         }

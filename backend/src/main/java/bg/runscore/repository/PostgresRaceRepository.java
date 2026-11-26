@@ -339,6 +339,23 @@ public class PostgresRaceRepository implements RaceRepository {
                 discovered.surface(), discovered.organizerName(), discovered.websiteUrl()
         );
 
+        // Guard against duplicate races when a title cleanup changes the slug for the same timing_source_url
+        String targetSlug = discovered.slug();
+        if (discovered.timingSourceUrl() != null && !discovered.timingSourceUrl().isBlank()) {
+            Optional<String> existingSlug = jdbcClient.sql("""
+                            SELECT slug FROM races
+                            WHERE timing_source_url = :timingSourceUrl
+                            ORDER BY updated_at DESC
+                            LIMIT 1
+                            """)
+                    .param("timingSourceUrl", discovered.timingSourceUrl())
+                    .query(String.class)
+                    .optional();
+            if (existingSlug.isPresent()) {
+                targetSlug = existingSlug.get();
+            }
+        }
+
         UUID raceId = jdbcClient.sql("""
                         INSERT INTO races (
                             slug, name, city, region, start_date, surface, status,
@@ -367,7 +384,7 @@ public class PostgresRaceRepository implements RaceRepository {
                             updated_at = NOW()
                         RETURNING id
                         """)
-                .param("slug", discovered.slug())
+                .param("slug", targetSlug)
                 .param("name", discovered.name())
                 .param("city", discovered.city())
                 .param("region", discovered.region(), Types.VARCHAR)
