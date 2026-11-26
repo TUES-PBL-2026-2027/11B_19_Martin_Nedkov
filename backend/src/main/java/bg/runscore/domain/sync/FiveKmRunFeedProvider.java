@@ -1,6 +1,7 @@
 package bg.runscore.domain.sync;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.ResultStatus;
@@ -123,7 +124,9 @@ public class FiveKmRunFeedProvider implements TimingFeedProvider {
 
             String name = node.path("name").asText("").trim();
             long timeSeconds = node.path("time").asLong(0);
-            if (name.isEmpty() || timeSeconds <= 0) {
+            String rawBarcode = node.hasNonNull("id") ? node.get("id").asText("").trim() : "";
+            if (name.isEmpty() || timeSeconds <= 0 || "0".equals(rawBarcode)
+                    || ResultSanityValidator.isAnonymousPlaceholderName(name)) {
                 continue;
             }
 
@@ -133,7 +136,6 @@ public class FiveKmRunFeedProvider implements TimingFeedProvider {
                 continue;
             }
 
-            String rawBarcode = node.hasNonNull("id") ? node.get("id").asText("").trim() : "";
             String barcodeId = (!rawBarcode.isEmpty() && seenBibs.add(rawBarcode)) ? rawBarcode : null;
             Gender gender = Gender.fromDbValue(node.path("sex").asText(""));
             String ageGroup = node.path("age").asText("").trim();

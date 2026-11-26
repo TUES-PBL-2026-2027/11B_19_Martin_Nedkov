@@ -1,10 +1,12 @@
 package bg.runscore.domain.importer;
 
 import bg.runscore.domain.model.RaceTime;
+import bg.runscore.domain.transliteration.BulgarianTransliterator;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -36,7 +38,28 @@ public final class ResultSanityValidator {
 
     private static final long MAX_PLAUSIBLE_TIME_MS = 72L * 3600L * 1000L; // 72 hours (even 200+ km ultras)
 
+    private static final Set<String> ANONYMOUS_PLACEHOLDER_NAMES = Set.of(
+            "begach", "anonimen", "anonimen begach", "neizvesten", "neizvesten begach",
+            "unknown", "unknown runner", "anonymous", "anonymous runner",
+            "runner", "gost", "guest", "bez ime", "uchastnik", "participant", "n a", "none"
+    );
+
     private ResultSanityValidator() {
+    }
+
+    /**
+     * Returns true if a runner's full name is an unregistered/anonymous timing placeholder
+     * (e.g. "Бегач" for unregistered bib #0 on 5kmrun.bg, "Unknown", "Anonymous", "Guest").
+     */
+    public static boolean isAnonymousPlaceholderName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return true;
+        }
+        String normalized = BulgarianTransliterator.normalizeName(fullName);
+        if (normalized.isEmpty() || ANONYMOUS_PLACEHOLDER_NAMES.contains(normalized)) {
+            return true;
+        }
+        return normalized.matches("^(begach|runner|unknown|anonymous|guest|gost|uchastnik|participant)\\s*\\d+$");
     }
 
     /**

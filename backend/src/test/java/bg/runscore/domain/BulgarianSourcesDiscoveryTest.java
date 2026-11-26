@@ -278,6 +278,9 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(ResultSanityValidator.hasNonRunningSportKeyword("Ски и дъски 2027 - Мальовица")).isTrue();
         assertThat(ResultSanityValidator.isNonRunningRoute("UCI MEN 40-44")).isTrue();
         assertThat(ResultSanityValidator.hasNonRunningSportKeyword("12-ти Маратон на приятелството Плевен 2026")).isFalse();
+        assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Бегач")).isTrue();
+        assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Unknown Runner")).isTrue();
+        assertThat(ResultSanityValidator.isAnonymousPlaceholderName("Слави Савов")).isFalse();
 
         TracksportCalendarDiscoverySource ts = new TracksportCalendarDiscoverySource();
         DiscoveredRace stub = new DiscoveredRace(

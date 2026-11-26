@@ -125,7 +125,8 @@ public class TimingService {
         }
 
         for (ParsedResultRow row : rows) {
-            if (ResultSanityValidator.isNonRunningRoute(row.category())
+            if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
+                    || ResultSanityValidator.isNonRunningRoute(row.category())
                     || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
                 skippedImplausible++;
                 continue;
