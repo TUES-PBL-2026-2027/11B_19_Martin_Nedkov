@@ -145,19 +145,22 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         Set<String> requestedContestIds = parseRequestedContestIds(requestedContestRaw);
 
         // Group requested contests by the chosen result list so Contest="0" combined lists
-        // are fetched only once, while per-contest lists are fetched per contest.
-        Map<String, Set<String>> contestsByList = new LinkedHashMap<>();
+        // are fetched only once using the list's own Contest parameter (avoids RaceResult "list not found").
+        Map<String, ListFetchBatch> batchesByList = new LinkedHashMap<>();
         if (requestedContestIds.isEmpty()) {
-            String listName = (requestedList != null && !requestedList.isBlank())
-                    ? requestedList
-                    : pickBestResultListName(config, "0");
-            contestsByList.put(listName, Set.of());
+            SelectedList sel = (requestedList != null && !requestedList.isBlank())
+                    ? new SelectedList(requestedList, "0")
+                    : pickBestResultList(config, "0");
+            batchesByList.put(sel.name(), new ListFetchBatch(sel.name(), sel.contestParam(), new LinkedHashSet<>()));
         } else {
             for (String cid : requestedContestIds) {
-                String listName = (requestedList != null && !requestedList.isBlank())
-                        ? requestedList
-                        : pickBestResultListName(config, cid);
-                contestsByList.computeIfAbsent(listName, k -> new LinkedHashSet<>()).add(cid);
+                SelectedList sel = (requestedList != null && !requestedList.isBlank())
+                        ? new SelectedList(requestedList, cid)
+                        : pickBestResultList(config, cid);
+                batchesByList.computeIfAbsent(
+                        sel.name(),
+                        k -> new ListFetchBatch(sel.name(), sel.contestParam(), new LinkedHashSet<>())
+                ).requestedContests().add(cid);
             }
         }
 
@@ -165,10 +168,12 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         Set<String> seenRunners = new HashSet<>();
         Set<String> seenBibs = new HashSet<>();
 
-        for (Map.Entry<String, Set<String>> entry : contestsByList.entrySet()) {
-            String listName = entry.getKey();
-            Set<String> batchContests = entry.getValue();
-            String contestQueryParam = batchContests.size() == 1 ? batchContests.iterator().next() : "0";
+        for (ListFetchBatch batch : batchesByList.values()) {
+            String listName = batch.listName();
+            Set<String> batchContests = batch.requestedContests();
+            String contestQueryParam = "0".equals(batch.listContestParam())
+                    ? "0"
+                    : (batchContests.size() == 1 ? batchContests.iterator().next() : batch.listContestParam());
 
             String encodedList = URLEncoder.encode(listName, StandardCharsets.UTF_8);
             String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8);
@@ -236,18 +241,19 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         return ids;
     }
 
-    private String pickBestResultListName(JsonNode config, String contestId) {
+    public SelectedList pickBestResultList(JsonNode config, String contestId) {
         JsonNode lists = config.path("Tab").path("Config").path("Lists");
         if (!lists.isArray()) {
             lists = config.path("lists");
         }
         if (!lists.isArray() || lists.isEmpty()) {
-            return "Result Lists|Overall";
+            return new SelectedList("Result Lists|Overall", "0");
         }
 
-        String bestForContest = null;
-        String fallbackForContest = null;
-        String anyVisible = null;
+        SelectedList runnerSpecific = null;
+        SelectedList bestForContest = null;
+        SelectedList fallbackForContest = null;
+        SelectedList anyVisible = null;
 
         for (JsonNode item : lists) {
             String name = item.path("Name").asText(item.path("name").asText("")).trim();
@@ -257,40 +263,72 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             if ("hidden".equals(mode) || (!format.isEmpty() && !format.contains("V"))) {
                 continue;
             }
-            String lower = (name + " " + item.path("ShowAs").asText("")).toLowerCase(Locale.ROOT);
             String showAs = item.path("ShowAs").asText("").trim().toLowerCase(Locale.ROOT);
+            String lower = (name + " " + showAs).toLowerCase(Locale.ROOT);
+            String itemContest = item.path("Contest").asText("0").trim();
+            if (itemContest.isEmpty()) itemContest = "0";
+
+            // Never pick cycling / duathlon / XCM / MTB lists on mixed events (e.g. Vitosha 100 Day 1 Cyclists)
+            boolean isNonRunningList = lower.contains("cyclist") || lower.contains("bike") || lower.contains("mtb")
+                    || lower.contains("duathlon") || lower.contains("дуатлон") || lower.contains("xcm")
+                    || lower.contains("xco") || lower.contains("вело") || lower.contains("колоезд");
+            if (isNonRunningList) {
+                continue;
+            }
+
             boolean isSecondaryList = lower.contains("sprint") || lower.contains("team")
                     || lower.contains("отбор") || lower.contains("щафет") || lower.contains("relay")
                     || lower.contains("age group") || lower.contains("възрастов")
+                    || lower.contains("winners list")
                     || lower.contains("details-ranks") || lower.contains("details by km");
 
+            SelectedList candidate = new SelectedList(name, itemContest);
             if (anyVisible == null && !isSecondaryList) {
-                anyVisible = name;
+                anyVisible = candidate;
             }
 
-            String itemContest = item.path("Contest").asText("0").trim();
             boolean matchesContest = "0".equals(contestId) || contestId.equals(itemContest) || "0".equals(itemContest);
             if (!matchesContest) {
                 continue;
             }
 
             if (fallbackForContest == null) {
-                fallbackForContest = name;
+                fallbackForContest = candidate;
             }
-            if (!isSecondaryList && ("results".equals(showAs) || lower.contains("gender results")
+
+            boolean isExplicitRunners = !isSecondaryList
+                    && (showAs.contains("runner") || lower.contains("runners")
+                    || lower.contains("скороход") || lower.contains("бяган"));
+            if (isExplicitRunners) {
+                runnerSpecific = candidate;
+            }
+
+            if (!isSecondaryList && ("results".equals(showAs) || showAs.startsWith("results ")
+                    || lower.contains("gender results")
                     || lower.contains("live results") || lower.contains("overall")
                     || lower.contains("резулт") || lower.contains("класир"))) {
-                bestForContest = name;
-                if (contestId.equals(itemContest)) {
+                bestForContest = candidate;
+                if (contestId.equals(itemContest) && !"0".equals(contestId)) {
                     return bestForContest;
                 }
             }
         }
 
+        if (runnerSpecific != null) return runnerSpecific;
         if (bestForContest != null) return bestForContest;
         if (anyVisible != null) return anyVisible;
         if (fallbackForContest != null) return fallbackForContest;
-        return lists.get(0).path("Name").asText("Result Lists|Overall");
+        JsonNode first = lists.get(0);
+        return new SelectedList(
+                first.path("Name").asText("Result Lists|Overall"),
+                first.path("Contest").asText("0").trim()
+        );
+    }
+
+    public record SelectedList(String name, String contestParam) {
+    }
+
+    private record ListFetchBatch(String listName, String listContestParam, Set<String> requestedContests) {
     }
 
     /**
@@ -483,8 +521,20 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
+        // 0. If the list exposes an explicit split/status column (e.g. LastSplitName_2 on Vitosha 100),
+        //    skip runners who stopped at an intermediate checkpoint instead of finishing.
+        int splitNameIdx = findHintIndex(fieldHints, "lastsplitname", "splitname");
+        if (splitNameIdx >= 0 && splitNameIdx < cells.size()) {
+            String splitStatus = cells.get(splitNameIdx).toLowerCase(Locale.ROOT);
+            if (!splitStatus.isEmpty()
+                    && !splitStatus.contains("finish")
+                    && !splitStatus.contains("финал")) {
+                return null;
+            }
+        }
+
         // 1. Find finish time (prefer chip/net time like Finish.CHIP or Started([{LastSplit}]), then gun/finish time, never gap time)
-        int timeIdx = findHintIndex(fieldHints, "finish.chip", "chiptime", "nettime", "started([", "finishtime", "finish.gun", ".gun", "finish", "time", "време", "резултат");
+        int timeIdx = findHintIndex(fieldHints, "finish.chip", "chiptime", "nettime", "started([", "finishtime", "finish.gun", ".gun", "lastsplit_", "finish", "time", "време", "резултат");
         RaceTime finishTime = null;
         if (timeIdx >= 0 && timeIdx < cells.size()) {
             finishTime = tryParseTime(cells.get(timeIdx));

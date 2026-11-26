@@ -313,4 +313,41 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(dists).extracting(DiscoveredRace.DiscoveredDistance::label)
                 .containsExactly("42.2 km", "21.1 km", "10.55 km");
     }
+
+    @Test
+    void vitosha100PicksRunnersListOverCyclistListAndSkipsIntermediateSplitDnfs() throws Exception {
+        RaceResultFeedProvider provider = new RaceResultFeedProvider(objectMapper);
+        String vitoshaConfigJson = """
+                {
+                  "Tab": {
+                    "Config": {
+                      "Lists": [
+                        {"Name": "03-Results DAY1|Results Short", "Contest": "0", "ShowAs": "Results Cyclist", "Mode": "", "Format": "V"},
+                        {"Name": "07-Results DAY 2|Result DUATHLON FINAL 2025", "Contest": "3", "ShowAs": "Results Duathlon", "Mode": "", "Format": "V"},
+                        {"Name": "07-Results DAY 2|Results_DAY 2_FINAL 2025", "Contest": "0", "ShowAs": "Results Runners", "Mode": "", "Format": "V"}
+                      ]
+                    }
+                  }
+                }
+                """;
+        var selected = provider.pickBestResultList(objectMapper.readTree(vitoshaConfigJson), "2");
+        assertThat(selected.name()).isEqualTo("07-Results DAY 2|Results_DAY 2_FINAL 2025");
+        assertThat(selected.contestParam()).isEqualTo("0");
+
+        String vitoshaListJson = """
+                {
+                  "DataFields": ["BIB","ID","Rank_pos_2_new","DisplayName1","COUNTRY.ALPHA3","COUNTRY.FLAG","CLUB","AGE_R_D2","LastSplitName_2","LastSplit_2","Gap_2"],
+                  "data": {
+                    "#1_Female": [
+                      ["5422","3577","1.","Mariya NIKOLOVA","BGR","[img]","","1. (F 40-54)","Finished","08:48:14","-"],
+                      ["5500","3600","DNF","Stopped Runner","BGR","[img]","","","Bosnek 45km","04:12:00","-"]
+                    ]
+                  }
+                }
+                """;
+        List<ParsedResultRow> rows = provider.parseResultListJson(vitoshaListJson);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).fullName()).isEqualTo("Mariya NIKOLOVA");
+        assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("08:48:14");
+    }
 }
