@@ -40,7 +40,16 @@ export function SurfaceBadge({ surface, label }: { surface: string; label?: stri
         ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
         : surface === 'track'
           ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-          : 'border-neutral-200 bg-white text-neutral-600';
+          : 'border-sky-200 bg-sky-50 text-sky-700';
+
+  const dotColor =
+    surface === 'trail'
+      ? 'bg-[#B45309]'
+      : surface === 'cross_country'
+        ? 'bg-emerald-600'
+        : surface === 'track'
+          ? 'bg-indigo-600'
+          : 'bg-sky-600';
 
   const fallbackLabel =
     surface === 'cross_country'
@@ -48,7 +57,8 @@ export function SurfaceBadge({ surface, label }: { surface: string; label?: stri
       : surface.charAt(0).toUpperCase() + surface.slice(1);
 
   return (
-    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${styles}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${styles}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
       {label ?? fallbackLabel}
     </span>
   );

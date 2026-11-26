@@ -25,12 +25,37 @@ const STATUS_TABS = [
 
 const CITY_PILLS = ['All', 'Sofia', 'Plovdiv', 'Varna', 'Burgas', 'Pleven'];
 
-const SURFACE_FILTERS: Array<{ key: '' | RaceSurfaceType; label: string }> = [
-  { key: '', label: 'All' },
-  { key: 'road', label: 'Road' },
-  { key: 'trail', label: 'Trail' },
-  { key: 'track', label: 'Track' },
-  { key: 'cross_country', label: 'Cross Country' },
+const SURFACE_FILTERS: Array<{
+  key: '' | RaceSurfaceType;
+  label: string;
+  dotColor?: string;
+  activeClass: string;
+}> = [
+  { key: '', label: 'All', activeClass: 'bg-white text-neutral-900 shadow-xs' },
+  {
+    key: 'road',
+    label: 'Road',
+    dotColor: 'bg-sky-600',
+    activeClass: 'bg-sky-50 text-sky-800 ring-1 ring-sky-200 shadow-xs',
+  },
+  {
+    key: 'trail',
+    label: 'Trail',
+    dotColor: 'bg-[#B45309]',
+    activeClass: 'bg-amber-50 text-[#B45309] ring-1 ring-amber-200 shadow-xs',
+  },
+  {
+    key: 'track',
+    label: 'Track',
+    dotColor: 'bg-indigo-600',
+    activeClass: 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200 shadow-xs',
+  },
+  {
+    key: 'cross_country',
+    label: 'Cross Country',
+    dotColor: 'bg-emerald-600',
+    activeClass: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 shadow-xs',
+  },
 ];
 
 function groupCompletedBySeries(races: RaceSummary[]): RaceSummary[] {
@@ -299,12 +324,13 @@ export function RacesPage() {
                     key={sf.key}
                     type="button"
                     onClick={() => setSurfaceFilter(sf.key)}
-                    className={`shrink-0 rounded-md px-2.5 py-1 text-center text-xs font-semibold transition ${
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-center text-xs font-semibold transition ${
                       surfaceFilter === sf.key
-                        ? 'bg-white text-neutral-900 shadow-xs'
+                        ? sf.activeClass
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
                   >
+                    {sf.dotColor && <span className={`h-2 w-2 rounded-full ${sf.dotColor}`} />}
                     {sf.label}
                   </button>
                 ))}
@@ -450,7 +476,15 @@ function RaceGroup({
                   ? 'bg-emerald-600'
                   : race.surface === 'track'
                     ? 'bg-indigo-600'
-                    : 'bg-neutral-300';
+                    : 'bg-sky-600';
+          const surfaceTextClass =
+            race.surface === 'trail'
+              ? 'text-[#B45309]'
+              : race.surface === 'cross_country'
+                ? 'text-emerald-700'
+                : race.surface === 'track'
+                  ? 'text-indigo-700'
+                  : 'text-sky-700';
           const displayTitle =
             groupedBySeries && race.editionsCount > 1 && race.seriesName
               ? race.seriesName
@@ -492,7 +526,7 @@ function RaceGroup({
                       {race.city}
                     </span>
                     <span>·</span>
-                    <span>{race.surfaceBadge}</span>
+                    <span className={`font-semibold ${surfaceTextClass}`}>{race.surfaceBadge}</span>
                     <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono-time text-[11px] font-semibold text-neutral-700 sm:hidden">
                       {formatDistancesSummary(race)}
                     </span>
