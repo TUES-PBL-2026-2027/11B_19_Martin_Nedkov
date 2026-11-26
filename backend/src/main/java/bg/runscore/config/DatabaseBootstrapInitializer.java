@@ -247,10 +247,33 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     }
 
     private void executeSqlFile(Connection conn, Path script) throws IOException, SQLException {
-        log.info("Applying SQL script: {}", script.getFileName());
+        String fileName = script.getFileName().toString();
         String sql = Files.readString(script, StandardCharsets.UTF_8);
-        try (Statement stmt = conn.createStatement()) {
-            stmt.execute(sql);
+
+        int maxAttempts = 6;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            log.info("Applying SQL script: {} (attempt {}/{})", fileName, attempt, maxAttempts);
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute(sql);
+                return;
+            } catch (SQLException ex) {
+                String sqlState = ex.getSQLState();
+                boolean retryableLockError = "40P01".equals(sqlState)
+                        || "40001".equals(sqlState)
+                        || "55P03".equals(sqlState);
+                if (!retryableLockError || attempt == maxAttempts) {
+                    throw ex;
+                }
+                long sleepMs = attempt * 3000L;
+                log.warn("Transient DB lock/deadlock ({}) applying {}; retrying in {} ms...",
+                        sqlState, fileName, sleepMs);
+                try {
+                    Thread.sleep(sleepMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+            }
         }
     }
 }
