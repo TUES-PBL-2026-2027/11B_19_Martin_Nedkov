@@ -40,7 +40,7 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
 
     private static final Pattern EVENT_ID_PATTERN = Pattern.compile("/(\\d{4,8})(?:/|$)");
     private static final Pattern CLOCK_TIME_PATTERN = Pattern.compile("^\\d{1,2}:\\d{2}(?::\\d{2})?(?:[.,]\\d{1,3})?$");
-    private static final Pattern YEAR_PATTERN = Pattern.compile("^(19[3-9]\\d|20[0-2]\\d)$");
+    private static final Pattern YEAR_PATTERN = Pattern.compile("^(19[2-9]\\d|20[0-1]\\d|202[0-3])$");
     private static final Pattern DIGITS_ONLY = Pattern.compile("^\\d{1,6}$");
     private static final Pattern HASH_KEY_PATTERN = Pattern.compile("^#(\\d+)_(.*)$");
 
@@ -632,10 +632,13 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         int yobIdx = findHintIndex(fieldHints, "yob", "year", "birth", "година", "роден");
         if (yobIdx >= 0 && yobIdx < cells.size() && YEAR_PATTERN.matcher(cells.get(yobIdx)).matches()) {
             birthYear = Integer.parseInt(cells.get(yobIdx));
-        } else {
-            for (String cell : cells) {
-                if (YEAR_PATTERN.matcher(cell).matches()) {
-                    birthYear = Integer.parseInt(cell);
+        } else if (fieldHints.isEmpty()) {
+            // Only heuristically scan cells for a birth year when the payload provides no column headers,
+            // skipping BIB / ID / name / time cells so bibs like #2026-#2029 are never mistaken for birth years.
+            for (int i = 1; i < cells.size(); i++) {
+                if (i == bibIdx || i == nameIdx || i == timeIdx) continue;
+                if (YEAR_PATTERN.matcher(cells.get(i)).matches()) {
+                    birthYear = Integer.parseInt(cells.get(i));
                     break;
                 }
             }

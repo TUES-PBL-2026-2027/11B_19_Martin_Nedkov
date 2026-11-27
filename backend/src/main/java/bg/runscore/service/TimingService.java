@@ -153,21 +153,22 @@ public class TimingService {
             }
 
             String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
+            Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
             Optional<Runner> existing = runnerRepository.findBestMatch(
-                    normalizedName, row.gender(), row.birthYear()
+                    normalizedName, row.gender(), safeBirthYear
             );
 
             Runner runner;
             if (existing.isPresent()) {
                 runner = existing.get();
             } else {
-                String slug = buildUniqueRunnerSlug(row.fullName(), row.birthYear());
+                String slug = buildUniqueRunnerSlug(row.fullName(), safeBirthYear);
                 runner = runnerRepository.createRunner(
                         slug,
                         row.fullName(),
                         normalizedName,
                         row.gender(),
-                        row.birthYear(),
+                        safeBirthYear,
                         sanitizeClub(row.club())
                 );
                 runnersCreated++;
@@ -236,6 +237,13 @@ public class TimingService {
         }
 
         return resultRepository.findLiveStandings(raceSlug, distance.getId());
+    }
+
+    private Integer sanitizeBirthYear(Integer birthYear) {
+        if (birthYear == null || birthYear < 1920 || birthYear > 2025) {
+            return null;
+        }
+        return birthYear;
     }
 
     private String sanitizeClub(String rawClub) {

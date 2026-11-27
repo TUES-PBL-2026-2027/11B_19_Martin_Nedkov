@@ -341,15 +341,20 @@ class BulgarianSourcesDiscoveryTest {
                   "DataFields": ["BIB","ID","Rank_pos_2_new","DisplayName1","COUNTRY.ALPHA3","COUNTRY.FLAG","CLUB","AGE_R_D2","LastSplitName_2","LastSplit_2","Gap_2"],
                   "data": {
                     "#1_Female": [
-                      ["5422","3577","1.","Mariya NIKOLOVA","BGR","[img]","","1. (F 40-54)","Finished","08:48:14","-"],
+                      ["2029","1945","1.","Mariya NIKOLOVA","BGR","[img]","","1. (F 40-54)","Finished","08:48:14","-"],
+                      ["2681","2027","2.","Емилия ХРИСТОВА","BGR","[img]","Локо (Пд)","2. (F 40-54)","Finished","13:45:41","+4:57:27"],
                       ["5500","3600","DNF","Stopped Runner","BGR","[img]","","","Bosnek 45km","04:12:00","-"]
                     ]
                   }
                 }
                 """;
         List<ParsedResultRow> rows = provider.parseResultListJson(vitoshaListJson);
-        assertThat(rows).hasSize(1);
+        assertThat(rows).hasSize(2);
         assertThat(rows.get(0).fullName()).isEqualTo("Mariya NIKOLOVA");
+        assertThat(rows.get(0).bibNumber()).isEqualTo("2029");
+        assertThat(rows.get(0).birthYear()).isNull();
         assertThat(rows.get(0).finishTime().formatClock()).isEqualTo("08:48:14");
+        assertThat(rows.get(1).bibNumber()).isEqualTo("2681");
+        assertThat(rows.get(1).birthYear()).isNull();
     }
 }
