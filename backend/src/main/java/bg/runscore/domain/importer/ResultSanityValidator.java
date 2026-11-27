@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 public final class ResultSanityValidator {
 
     private static final List<String> NON_RUNNING_KEYWORDS = List.of(
-            "bike", "e-bike", "ebike", "mtb", "cycling", "bicycle", "velo",
+            "bike", "e-bike", "ebike", "mtb", "emtb", "e-mtb", "cycling", "bicycle", "velo",
             "gran fondo", "medio fondo", "giro", "gravel", "brevet", "бревет",
             "вело", "колоезд", "колокрос", "cyclocross", "маунтин байк", "байк", "баик",
             "downhill", "enduro", "xco", "xcm", "xsm", "last ride",
@@ -208,7 +208,7 @@ public final class ResultSanityValidator {
             return 145.0;  // 2:25 /km (5K WR = 2:31/km)
         }
         if (km < 21.0) {
-            return 152.0;  // 2:32 /km (10K WR = 2:37/km)
+            return 157.0;  // 2:37 /km (10K WR = 2:38.4/km -> 26:24; rejects impossible 25:20 chip errors)
         }
         if (km < 42.0) {
             return 160.0;  // 2:40 /km (Half Marathon WR = 2:43/km)

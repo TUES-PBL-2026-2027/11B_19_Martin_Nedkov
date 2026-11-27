@@ -397,4 +397,76 @@ class BulgarianSourcesDiscoveryTest {
                 new java.math.BigDecimal("1.5"), bg.runscore.domain.model.RaceTime.parse("00:04:37")
         )).isTrue();
     }
+
+    @Test
+    void auditFixesCyrillicKmOverridesStaleSlugAndRejectsTracksportOvtAndTrailSeriesDnf() {
+        // 1. Cyrillic "5 км градски крос" must override stale cloned URL slug "8-km-...",
+        //    and full "DECATHLON Persenk Ultra 50KM" must override truncated sidebar "DECATHLON Persenk Ul..."
+        TracksportCalendarDiscoverySource ts = new TracksportCalendarDiscoverySource();
+        DiscoveredRace stub = new DiscoveredRace(
+                "tsbiagaisnas2026", "Бягай с нас 2026", "Троян", "Троян",
+                java.time.OffsetDateTime.parse("2026-10-04T10:00:00+03:00"),
+                RaceSurface.CROSS_COUNTRY, RaceStatus.COMPLETED, "Troian",
+                "https://tracksport.live/r/biagai-s-nas-2026", null, null, List.of()
+        );
+        String html = """
+                <a href="https://tracksport.live/r/biagai-s-nas-2026/route/3-km-smesen-gradski-treil-kros-3">3 км градски крос</a>
+                <a href="https://tracksport.live/r/biagai-s-nas-2026/route/8-km-smesen-gradski-treil-kros-3">5 км градски крос</a>
+                <a href="https://tracksport.live/r/biagai-s-nas-2026/route/decathlon-wild-boar-ultra-115k-3">DECATHLON Persenk Ul...</a>
+                <a href="https://tracksport.live/r/biagai-s-nas-2026/route/decathlon-wild-boar-ultra-115k-3">DECATHLON Persenk Ultra 50KM</a>
+                <a href="https://tracksport.live/r/biagai-s-nas-2026/route/emtb-48-km">EMTB 48 km</a>
+                """;
+        List<DiscoveredRace.DiscoveredDistance> dists = ts.parseResultRoutesHtml(stub, html);
+        assertThat(dists).extracting(DiscoveredRace.DiscoveredDistance::label)
+                .containsExactly("3 km", "5 km", "50 km");
+
+        // 2. Tracksport `ovt` (over time / cutoff) must be rejected while `has-finished` passes
+        bg.runscore.domain.sync.TracksportLiveFeedProvider tsFeed = new bg.runscore.domain.sync.TracksportLiveFeedProvider();
+        String tsResults = """
+                <div class="results-tbody">
+                  <div class="results-tr fin has-finished pointer" itemprop="competitor">
+                    <div class="results-td"><meta itemprop="name" content="BibNumber"><span itemprop="value">101</span></div>
+                    <div class="results-td name"><strong itemprop="name">Georgi Zhekov</strong></div>
+                    <div class="results-td">Club A</div>
+                    <div class="results-td">Men</div>
+                    <div class="results-td"><meta itemprop="name" content="OfficialTime"><b itemprop="value">04:57:09</b></div>
+                  </div>
+                  <div class="results-tr ovt pointer" itemprop="competitor">
+                    <div class="results-td"><meta itemprop="name" content="BibNumber"><span itemprop="value">373</span></div>
+                    <div class="results-td name"><strong itemprop="name">Tsvetelin Shekerov</strong></div>
+                    <div class="results-td">Club B</div>
+                    <div class="results-td">Men</div>
+                    <div class="results-td"><meta itemprop="name" content="OfficialTime"><b itemprop="value">03:12:38</b></div>
+                  </div>
+                </div>
+                """;
+        List<ParsedResultRow> tsRows = tsFeed.parseRouteHtml(tsResults);
+        assertThat(tsRows).hasSize(1);
+        assertThat(tsRows.get(0).fullName()).isEqualTo("Georgi Zhekov");
+
+        // 3. TrailSeries DNF rows and untagged sections must never leak into #dist=6
+        bg.runscore.domain.sync.TrailSeriesFeedProvider trailFeed = new bg.runscore.domain.sync.TrailSeriesFeedProvider();
+        String trailHtml = """
+                <h3>19КМ МЪЖЕ</h3>
+                <table>
+                  <tr><td>1</td><td>Nikolay</td><td>Danovski</td><td>5kmrun</td><td>35</td><td>01:11:02</td><td>01:45:31</td></tr>
+                </table>
+                <table>
+                  <tr><td>6КМ МЪЖЕ</td><td>First name</td><td>Last name</td><td>Team</td><td>Number</td><td>Finish</td></tr>
+                  <tr><td>1</td><td>Yoan</td><td>Magerov</td><td>5kmrun</td><td>233</td><td>00:27:09</td></tr>
+                  <tr><td>DNF</td><td>Elena</td><td>Balykova</td><td></td><td>112</td><td>00:18:34</td><td>–</td></tr>
+                </table>
+                """;
+        List<ParsedResultRow> trailRows = trailFeed.parseResultsHtml(trailHtml, new java.math.BigDecimal("6"));
+        assertThat(trailRows).hasSize(1);
+        assertThat(trailRows.get(0).fullName()).isEqualTo("Yoan Magerov");
+
+        // 4. Sofia 10K impossible 25:20 (< 26:24 WR) must be rejected while 30:13 passes
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("10.0"), bg.runscore.domain.model.RaceTime.parse("00:25:20")
+        )).isFalse();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("10.0"), bg.runscore.domain.model.RaceTime.parse("00:30:13")
+        )).isTrue();
+    }
 }

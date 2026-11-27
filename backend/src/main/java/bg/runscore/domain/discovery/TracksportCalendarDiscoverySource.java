@@ -69,11 +69,11 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
     private static final Pattern KM_NUMBER = Pattern.compile(
-            "(\\d+(?:[.,]\\d+)?)\\s*(?:km|км|k)\\b",
+            "(\\d+(?:[.,]\\d+)?)\\s*(?:km|км|k|к)(?![a-zа-я0-9])",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
     private static final Pattern METER_NUMBER = Pattern.compile(
-            "\\b(\\d{3,4})\\s*(?:m|м)\\b",
+            "(?<![a-zа-я0-9])(\\d{3,4})\\s*(?:m|м)(?![a-zа-я0-9])",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
     private static final Pattern TIMED_HOURS_PATTERN = Pattern.compile(
@@ -305,7 +305,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             boolean isGeneric = anchorText.isBlank()
                     || anchorText.toLowerCase(Locale.ROOT).contains("покажи всички")
                     || anchorText.toLowerCase(Locale.ROOT).contains("show all");
-            if (!isGeneric && (existingText == null || existingText.isBlank())) {
+            if (!isGeneric && shouldReplaceAnchorText(existingText, anchorText)) {
                 routeTextByUrl.put(routeUrl, anchorText);
             }
         }
@@ -353,6 +353,19 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         }
 
         return new ArrayList<>(routeDistances.values());
+    }
+
+    private boolean shouldReplaceAnchorText(String existing, String candidate) {
+        if (existing == null || existing.isBlank()) return true;
+        boolean existingTrunc = existing.endsWith("...") || existing.endsWith("…");
+        boolean candidateTrunc = candidate.endsWith("...") || candidate.endsWith("…");
+        if (existingTrunc && !candidateTrunc) return true;
+        if (!existingTrunc && candidateTrunc) return false;
+        boolean existingHasKm = extractKmFromLabel(existing) != null;
+        boolean candidateHasKm = extractKmFromLabel(candidate) != null;
+        if (!existingHasKm && candidateHasKm) return true;
+        if (existingHasKm && !candidateHasKm) return false;
+        return candidate.length() > existing.length();
     }
 
     private BigDecimal parseRouteDistanceKm(String routeText, String routeSlug, DiscoveredRace race) {
@@ -523,7 +536,10 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         }
         if (lower.contains("trail") || lower.contains("трейл") || lower.contains("ultra")
                 || lower.contains("ултра") || lower.contains("планин") || lower.contains("hill")
-                || lower.contains("mountain") || lower.contains("epic") || lower.contains("backyard")) {
+                || lower.contains("mountain") || lower.contains("epic") || lower.contains("backyard")
+                || lower.contains("vertical") || lower.contains("вертикал")
+                || lower.contains("skyrun") || lower.contains("sky run") || lower.contains("sky race")
+                || lower.contains("върхове") || lower.contains("връх") || lower.contains("баири")) {
             return RaceSurface.TRAIL;
         }
         return RaceSurface.ROAD;

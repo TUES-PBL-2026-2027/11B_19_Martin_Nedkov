@@ -521,6 +521,18 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
+        // Reject explicit DNF / DNS / DSQ / OVT rows even when my.raceresult.com populates an intermediate split time
+        for (String cell : cells) {
+            String upperCell = cell.trim().toUpperCase(Locale.ROOT);
+            if (upperCell.equals("DNF") || upperCell.equals("DNS") || upperCell.equals("DSQ")
+                    || upperCell.equals("DQ") || upperCell.equals("OOT") || upperCell.equals("OVT")
+                    || upperCell.equals("DID NOT FINISH") || upperCell.equals("DID NOT START")
+                    || upperCell.equals("DISQUALIFIED")
+                    || upperCell.startsWith("DNF ") || upperCell.startsWith("DSQ ")) {
+                return null;
+            }
+        }
+
         // 0. If the list exposes an explicit split/status column (e.g. LastSplitName_2 on Vitosha 100),
         //    skip runners who stopped at an intermediate checkpoint instead of finishing.
         int splitNameIdx = findHintIndex(fieldHints, "lastsplitname", "splitname");

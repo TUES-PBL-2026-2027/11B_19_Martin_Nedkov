@@ -28,11 +28,15 @@ import java.util.regex.Pattern;
 @Component
 public class TrailSeriesFeedProvider implements TimingFeedProvider {
 
-    private static final Pattern TR_PATTERN = Pattern.compile("<tr[^>]*>(.*?)</tr>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern TR_OR_HEADING_PATTERN = Pattern.compile(
+            "<tr[^>]*>(.*?)</tr>|<h[2-5][^>]*>(.*?)</h[2-5]>|<p[^>]*>\\s*<strong[^>]*>(.*?)</strong>\\s*</p>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+    );
     private static final Pattern CELL_PATTERN = Pattern.compile("<t[dh][^>]*>(.*?)</t[dh]>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern SECTION_DIST_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:KM|КМ)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern TIME_PATTERN = Pattern.compile("^\\d{1,2}:\\d{2}(?::\\d{2})?$");
     private static final Pattern DIGITS_ONLY = Pattern.compile("^\\d{1,5}$");
+    private static final Pattern NON_FINISHER_CELL = Pattern.compile("^(?:DNF|DNS|DSQ|DQ|OVT|OOT)$", Pattern.CASE_INSENSITIVE);
 
     private final HttpClient httpClient;
 
@@ -115,9 +119,23 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
         BigDecimal currentDistanceKm = null;
         Gender currentGender = Gender.OTHER;
 
-        Matcher trMatcher = TR_PATTERN.matcher(html);
-        while (trMatcher.find()) {
-            List<String> cells = extractCells(trMatcher.group(1));
+        Matcher matcher = TR_OR_HEADING_PATTERN.matcher(html);
+        while (matcher.find()) {
+            String trInner = matcher.group(1);
+            String headingInner = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+            if (headingInner != null) {
+                String headingText = headingInner.replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
+                String upperHeading = headingText.toUpperCase();
+                Matcher hm = SECTION_DIST_PATTERN.matcher(headingText);
+                if (hm.find() && (upperHeading.contains("МЪЖЕ") || upperHeading.contains("ЖЕНИ")
+                        || upperHeading.contains("MEN") || upperHeading.contains("WOMEN"))) {
+                    currentDistanceKm = new BigDecimal(hm.group(1).replace(',', '.'));
+                    currentGender = inferGender(upperHeading);
+                }
+                continue;
+            }
+
+            List<String> cells = extractCells(trInner);
             if (cells.isEmpty()) continue;
 
             String joined = String.join(" ", cells);
@@ -134,10 +152,32 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
                 continue;
             }
 
-            if (filterDistanceKm != null && currentDistanceKm != null) {
-                if (currentDistanceKm.subtract(filterDistanceKm).abs().compareTo(new BigDecimal("0.6")) > 0) {
+            if (filterDistanceKm != null) {
+                if (currentDistanceKm == null
+                        || currentDistanceKm.subtract(filterDistanceKm).abs().compareTo(new BigDecimal("0.6")) > 0) {
                     continue;
                 }
+            }
+
+            // Skip DNF / DNS / DSQ rows (trailseries puts "DNF" in rank or finish column while keeping intermediate LAP split!)
+            boolean isNonFinisher = false;
+            for (String cell : cells) {
+                if (NON_FINISHER_CELL.matcher(cell.trim()).matches()) {
+                    isNonFinisher = true;
+                    break;
+                }
+            }
+            if (isNonFinisher) {
+                continue;
+            }
+
+            // If the last non-empty cell is a dash ("-" / "–") after an earlier split time, runner did not cross Finish
+            int lastNonEmptyIdx = cells.size() - 1;
+            while (lastNonEmptyIdx >= 0 && cells.get(lastNonEmptyIdx).isEmpty()) {
+                lastNonEmptyIdx--;
+            }
+            if (lastNonEmptyIdx >= 0 && (cells.get(lastNonEmptyIdx).equals("-") || cells.get(lastNonEmptyIdx).equals("–"))) {
+                continue;
             }
 
             int timeIdx = -1;

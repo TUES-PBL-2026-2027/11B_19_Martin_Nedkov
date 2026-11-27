@@ -58,8 +58,8 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
     private static final Pattern TITLE_PATTERN = Pattern.compile("<title>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern BG_DATE_PATTERN = Pattern.compile("(\\d{1,2}\\.\\d{1,2}\\.(?:19|20)\\d{2})");
     private static final Pattern URL_DATE_PATTERN = Pattern.compile("(\\d{1,2})-(\\d{1,2})-((?:19|20)\\d{2})");
-    private static final Pattern KM_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:km|км|k)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern M_PATTERN = Pattern.compile("\\b(\\d{3,4})\\s*(?:m|м)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern KM_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:km|км|k|к)(?![a-zа-я0-9])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern M_PATTERN = Pattern.compile("(?<![a-zа-я0-9])(\\d{3,4})\\s*(?:m|м)(?![a-zа-я0-9])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final DateTimeFormatter BG_DATE = DateTimeFormatter.ofPattern("d.M.yyyy");
 
     private final ObjectMapper objectMapper;
@@ -487,7 +487,8 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         }
         if (lower.contains("trail") || lower.contains("трейл") || lower.contains("ultra")
                 || lower.contains("ултра") || lower.contains("vertical") || lower.contains("вертикал")
-                || lower.contains("копитото") || lower.contains("планин") || lower.contains("емине") || lower.contains("emine")) {
+                || lower.contains("копитото") || lower.contains("планин") || lower.contains("емине") || lower.contains("emine")
+                || lower.contains("върхове") || lower.contains("връх") || lower.contains("skyrun") || lower.contains("sky run")) {
             return RaceSurface.TRAIL;
         }
         return RaceSurface.ROAD;
