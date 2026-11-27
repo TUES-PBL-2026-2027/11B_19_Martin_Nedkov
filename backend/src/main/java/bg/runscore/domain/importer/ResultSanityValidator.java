@@ -18,10 +18,10 @@ public final class ResultSanityValidator {
     private static final List<String> NON_RUNNING_KEYWORDS = List.of(
             "bike", "e-bike", "ebike", "mtb", "emtb", "e-mtb", "cycling", "bicycle", "velo",
             "gran fondo", "medio fondo", "giro", "gravel", "brevet", "бревет",
-            "вело", "колоезд", "колокрос", "cyclocross", "маунтин байк", "байк", "баик",
+            "вело", "колоезд", "колокрос", "koloezd", "kolokros", "cyclocross", "маунтин байк", "байк", "баик",
             "downhill", "enduro", "xco", "xcm", "xsm", "last ride",
             "duatlon", "duathlon", "дуатлон",
-            "triathlon", "триатлон", "tri legend", "aquathlon", "акватлон", "swimrun",
+            "triathlon", "triatlon", "триатлон", "tri legend", "aquathlon", "акватлон", "swimrun",
             "олимпийска дистанция", "спринтова дистанция",
             "ски и дъски", "snowboard", "сноуборд", "ски алпиниз",
             "relay", "щафета", "shhafeta", "business run", "бизнес рън",
