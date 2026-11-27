@@ -30,5 +30,5 @@ WITH truncated_sporthive_distances AS (
     GROUP BY ss.race_distance_id
     HAVING COUNT(res.id) = 0
 )
-DELETE FROM registrations
+DELETE FROM race_registrations
 WHERE race_distance_id IN (SELECT race_distance_id FROM truncated_sporthive_distances);
