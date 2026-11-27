@@ -206,8 +206,21 @@ export function RunnerProfilePage() {
   if (!profile) return null;
 
   const isOwner = profile.ownedByCurrentUser;
-  const finishedRaces = profile.raceHistory.filter((r) => r.status === 'finished');
-  const totalKmRaced = finishedRaces.reduce((sum, r) => sum + Number(r.distanceKm), 0);
+  const finishedRaces = profile.raceHistory.filter(
+    (r) =>
+      r.status === 'finished' ||
+      (r.rankingMode === 'distance' && r.distanceAchievedKm != null && r.distanceAchievedKm > 0)
+  );
+  const totalKmRaced = finishedRaces.reduce(
+    (sum, r) =>
+      sum +
+      Number(
+        r.rankingMode === 'distance' && r.distanceAchievedKm != null
+          ? r.distanceAchievedKm
+          : r.distanceKm
+      ),
+    0
+  );
   const bestRank = finishedRaces.reduce<number | null>(
     (best, r) =>
       r.overallRank !== null && (best === null || r.overallRank < best) ? r.overallRank : best,
@@ -551,12 +564,26 @@ export function RunnerProfilePage() {
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     <div className="text-right">
-                      <div className="font-mono-time text-sm font-extrabold text-neutral-900">
-                        {item.finishTimeFormatted ?? '—'}
-                      </div>
-                      <div className="font-mono-time text-[11px] text-neutral-500">
-                        {item.pacePerKm ? `${item.pacePerKm} /km` : item.status.toUpperCase()}
-                      </div>
+                      {item.rankingMode === 'distance' && item.distanceAchievedKm != null ? (
+                        <>
+                          <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                            {Number(item.distanceAchievedKm).toFixed(2)} km
+                          </div>
+                          <div className="font-mono-time text-[11px] text-neutral-500">
+                            {item.lapsCompleted != null ? `${item.lapsCompleted} laps · ` : ''}
+                            {item.finishTimeFormatted ?? '—'}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                            {item.finishTimeFormatted ?? '—'}
+                          </div>
+                          <div className="font-mono-time text-[11px] text-neutral-500">
+                            {item.pacePerKm ? `${item.pacePerKm} /km` : item.status.toUpperCase()}
+                          </div>
+                        </>
+                      )}
                     </div>
                     {isOwner && item.resultId && (
                       <button
@@ -652,7 +679,17 @@ export function RunnerProfilePage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
-                        {item.finishTimeFormatted ?? '—'}
+                        {item.rankingMode === 'distance' && item.distanceAchievedKm != null ? (
+                          <div>
+                            <div>{Number(item.distanceAchievedKm).toFixed(2)} km</div>
+                            <div className="text-[11px] font-normal text-neutral-500">
+                              {item.lapsCompleted != null ? `${item.lapsCompleted} laps · ` : ''}
+                              {item.finishTimeFormatted ?? '—'}
+                            </div>
+                          </div>
+                        ) : (
+                          item.finishTimeFormatted ?? '—'
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-600">
                         {item.pacePerKm ? `${item.pacePerKm} /km` : '—'}

@@ -1,5 +1,6 @@
 package bg.runscore.domain.discovery;
 
+import bg.runscore.domain.model.RaceDistance;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 
@@ -26,7 +27,18 @@ public record DiscoveredRace(
             BigDecimal distanceKm,
             int elevationGainM,
             String feedProviderKey,
-            String feedSourceUrl
+            String feedSourceUrl,
+            String rankingMode,
+            Integer durationMinutes
     ) {
+        public DiscoveredDistance(
+                String label,
+                BigDecimal distanceKm,
+                int elevationGainM,
+                String feedProviderKey,
+                String feedSourceUrl
+        ) {
+            this(label, distanceKm, elevationGainM, feedProviderKey, feedSourceUrl, RaceDistance.RANKING_TIME, null);
+        }
     }
 }

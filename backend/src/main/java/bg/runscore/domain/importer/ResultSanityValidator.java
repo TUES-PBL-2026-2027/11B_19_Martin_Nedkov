@@ -25,10 +25,13 @@ public final class ResultSanityValidator {
             "олимпийска дистанция", "спринтова дистанция",
             "ски и дъски", "snowboard", "сноуборд", "ски алпиниз",
             "relay", "щафета", "shhafeta", "business run", "бизнес рън",
-            "backyard", "24h", "12h", "48h", "last man standing", "стената run",
             "swim", "плув",
             "уличен фитнес", "street fitness", "фитнес", "fitness",
             "canicross", "каникрос", "dog", "поход", "hike"
+    );
+
+    private static final List<String> TIMED_OR_BACKYARD_KEYWORDS = List.of(
+            "backyard", "last man standing", "стената run", "часово бягане", "24h", "12h", "48h"
     );
 
     private static final List<String> EXPLICIT_RUNNING_KEYWORDS = List.of(
@@ -77,15 +80,53 @@ public final class ResultSanityValidator {
                 return true;
             }
         }
-        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", "6h", and "Tri" (Triathlon) tokens
+        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", and "Tri" (Triathlon) tokens
         for (String token : NON_LETTER_DIGIT.split(lower)) {
             if (token.equals("dh") || token.equals("uci") || token.equals("ski") || token.equals("ски")
-                    || token.equals("6h") || token.equals("12h") || token.equals("24h") || token.equals("48h")
                     || token.equals("tri") || (token.endsWith("tri") && token.length() >= 6 && !token.contains("trail"))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Returns true if a route/event title denotes a fixed-time (6h/12h/24h/48h) or Backyard Ultra
+     * endurance running format ranked by total distance / laps covered rather than lowest time.
+     */
+    public static boolean isTimedOrBackyardRace(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String kw : TIMED_OR_BACKYARD_KEYWORDS) {
+            if (lower.contains(kw)) {
+                return true;
+            }
+        }
+        for (String token : NON_LETTER_DIGIT.split(lower)) {
+            if (token.equals("6h") || token.equals("12h") || token.equals("24h") || token.equals("48h")
+                    || token.equals("6ч") || token.equals("12ч") || token.equals("24ч") || token.equals("48ч")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Sanity gate for distance-ranked endurance races (6h/12h/24h timed runs & Backyard Ultras):
+     * requires a positive plausible running distance achieved (<= 500 km) and non-cycling pace.
+     */
+    public static boolean isPlausibleDistanceAchieved(BigDecimal distanceAchievedKm, RaceTime finishTime) {
+        if (distanceAchievedKm == null
+                || distanceAchievedKm.compareTo(BigDecimal.ZERO) <= 0
+                || distanceAchievedKm.compareTo(new BigDecimal("500")) > 0) {
+            return false;
+        }
+        if (finishTime == null) {
+            return true;
+        }
+        return isPlausibleRunningTime(distanceAchievedKm, finishTime);
     }
 
     /**

@@ -506,6 +506,7 @@ public class PostgresRunnerRepository implements RunnerRepository {
                         JOIN race_distances rd ON rd.id = res.race_distance_id
                         JOIN races ra ON ra.id = rd.race_id
                         WHERE res.runner_id = :runnerId
+                          AND rd.ranking_mode = 'time'
                           AND res.status = 'finished'
                           AND res.finish_time_ms IS NOT NULL
                         ORDER BY rd.distance_km ASC, res.finish_time_ms ASC
@@ -665,12 +666,15 @@ public class PostgresRunnerRepository implements RunnerRepository {
                                    res.bib_number,
                                    res.status,
                                    res.finish_time_ms,
+                                   res.distance_achieved_km,
+                                   res.laps_completed,
                                    res.category,
                                    ra.slug AS race_slug,
                                    ra.name AS race_name,
                                    ra.start_date,
                                    rd.label AS distance_label,
                                    rd.distance_km,
+                                   rd.ranking_mode,
                                    run.gender
                             FROM results res
                             JOIN race_distances rd ON rd.id = res.race_distance_id
@@ -688,9 +692,36 @@ public class PostgresRunnerRepository implements RunnerRepository {
                                mr.bib_number,
                                mr.status,
                                format_duration_ms(mr.finish_time_ms) AS finish_time_formatted,
-                               format_pace_per_km(mr.finish_time_ms, mr.distance_km) AS pace_per_km,
                                CASE
-                                   WHEN mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
+                                   WHEN mr.ranking_mode = 'distance' THEN
+                                       format_pace_per_km(mr.finish_time_ms, mr.distance_achieved_km)
+                                   ELSE
+                                       format_pace_per_km(mr.finish_time_ms, mr.distance_km)
+                               END AS pace_per_km,
+                               CASE
+                                   WHEN mr.ranking_mode = 'distance' AND mr.distance_achieved_km IS NOT NULL AND mr.distance_achieved_km > 0 THEN
+                                       1 + (
+                                           SELECT COUNT(*)::INTEGER
+                                           FROM results r2
+                                           WHERE r2.race_distance_id = mr.race_distance_id
+                                             AND r2.distance_achieved_km IS NOT NULL
+                                             AND r2.distance_achieved_km > 0
+                                             AND (
+                                                 r2.distance_achieved_km > mr.distance_achieved_km
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) > COALESCE(mr.laps_completed, 0))
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) = COALESCE(mr.laps_completed, 0)
+                                                     AND (CASE WHEN r2.status = 'finished' THEN 0 ELSE 1 END) < (CASE WHEN mr.status = 'finished' THEN 0 ELSE 1 END))
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) = COALESCE(mr.laps_completed, 0)
+                                                     AND (CASE WHEN r2.status = 'finished' THEN 0 ELSE 1 END) = (CASE WHEN mr.status = 'finished' THEN 0 ELSE 1 END)
+                                                     AND r2.finish_time_ms IS NOT NULL
+                                                     AND mr.finish_time_ms IS NOT NULL
+                                                     AND r2.finish_time_ms < mr.finish_time_ms)
+                                             )
+                                       )
+                                   WHEN mr.ranking_mode = 'time' AND mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
                                        1 + (
                                            SELECT COUNT(*)::INTEGER
                                            FROM results r2
@@ -701,7 +732,31 @@ public class PostgresRunnerRepository implements RunnerRepository {
                                        )
                                END AS overall_rank,
                                CASE
-                                   WHEN mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
+                                   WHEN mr.ranking_mode = 'distance' AND mr.distance_achieved_km IS NOT NULL AND mr.distance_achieved_km > 0 THEN
+                                       1 + (
+                                           SELECT COUNT(*)::INTEGER
+                                           FROM results r2
+                                           JOIN runners run2 ON run2.id = r2.runner_id
+                                           WHERE r2.race_distance_id = mr.race_distance_id
+                                             AND run2.gender = mr.gender
+                                             AND r2.distance_achieved_km IS NOT NULL
+                                             AND r2.distance_achieved_km > 0
+                                             AND (
+                                                 r2.distance_achieved_km > mr.distance_achieved_km
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) > COALESCE(mr.laps_completed, 0))
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) = COALESCE(mr.laps_completed, 0)
+                                                     AND (CASE WHEN r2.status = 'finished' THEN 0 ELSE 1 END) < (CASE WHEN mr.status = 'finished' THEN 0 ELSE 1 END))
+                                                 OR (r2.distance_achieved_km = mr.distance_achieved_km
+                                                     AND COALESCE(r2.laps_completed, 0) = COALESCE(mr.laps_completed, 0)
+                                                     AND (CASE WHEN r2.status = 'finished' THEN 0 ELSE 1 END) = (CASE WHEN mr.status = 'finished' THEN 0 ELSE 1 END)
+                                                     AND r2.finish_time_ms IS NOT NULL
+                                                     AND mr.finish_time_ms IS NOT NULL
+                                                     AND r2.finish_time_ms < mr.finish_time_ms)
+                                             )
+                                       )
+                                   WHEN mr.ranking_mode = 'time' AND mr.status = 'finished' AND mr.finish_time_ms IS NOT NULL THEN
                                        1 + (
                                            SELECT COUNT(*)::INTEGER
                                            FROM results r2
@@ -713,7 +768,10 @@ public class PostgresRunnerRepository implements RunnerRepository {
                                              AND run2.gender = mr.gender
                                        )
                                END AS gender_rank,
-                               mr.category
+                               mr.category,
+                               mr.ranking_mode,
+                               mr.distance_achieved_km,
+                               mr.laps_completed
                         FROM my_results mr
                         ORDER BY mr.start_date DESC
                         """)
@@ -731,7 +789,10 @@ public class PostgresRunnerRepository implements RunnerRepository {
                         rs.getString("pace_per_km"),
                         toNullableInt(rs, "overall_rank"),
                         toNullableInt(rs, "gender_rank"),
-                        rs.getString("category")
+                        rs.getString("category"),
+                        rs.getString("ranking_mode"),
+                        rs.getBigDecimal("distance_achieved_km"),
+                        toNullableInt(rs, "laps_completed")
                 ))
                 .list();
     }

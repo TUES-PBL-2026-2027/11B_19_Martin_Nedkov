@@ -80,7 +80,11 @@ function formatCompactDate(isoDate: string) {
 function formatDistancesSummary(race: RaceSummary): string {
   if (!race.distances || race.distances.length === 0) return '—';
   if (race.distances.length === 1) return race.distances[0].label;
-  return race.distances.map((d) => d.label.replace(' km', '')).join(' / ') + ' km';
+  const allKm = race.distances.every((d) => d.label.toLowerCase().endsWith(' km'));
+  if (allKm) {
+    return race.distances.map((d) => d.label.replace(/\s*km$/i, '')).join(' / ') + ' km';
+  }
+  return race.distances.map((d) => d.label.replace(/\s+Run$/i, '')).join(' / ');
 }
 
 export function RacesPage() {

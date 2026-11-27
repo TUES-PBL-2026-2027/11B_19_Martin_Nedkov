@@ -150,7 +150,10 @@ public class PostgresRaceRepository implements RaceRepository {
                                COALESCE(r.edition_year, EXTRACT(YEAR FROM r.start_date)::INTEGER) AS edition_year,
                                r.start_date,
                                r.status,
-                               COUNT(res.id) FILTER (WHERE res.status = 'finished')::INTEGER AS finishers_count
+                               COUNT(res.id) FILTER (
+                                   WHERE res.status = 'finished'
+                                      OR (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                               )::INTEGER AS finishers_count
                         FROM races r
                         LEFT JOIN race_distances rd ON rd.race_id = r.id
                         LEFT JOIN results res ON res.race_distance_id = rd.id
@@ -192,6 +195,7 @@ public class PostgresRaceRepository implements RaceRepository {
                         JOIN results res ON res.race_distance_id = rd.id
                         JOIN runners run ON run.id = res.runner_id
                         WHERE r.series_id = :seriesId
+                          AND rd.ranking_mode = 'time'
                           AND res.status = 'finished'
                           AND res.finish_time_ms IS NOT NULL
                           AND run.gender IN ('M', 'F')
@@ -215,7 +219,7 @@ public class PostgresRaceRepository implements RaceRepository {
     @Override
     public Optional<RaceDistance> findDistanceById(UUID distanceId) {
         return jdbcClient.sql("""
-                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time
+                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time, ranking_mode, duration_minutes
                         FROM race_distances
                         WHERE id = :id
                         """)
@@ -228,9 +232,11 @@ public class PostgresRaceRepository implements RaceRepository {
     public boolean hasFinishedResults(UUID raceDistanceId) {
         Boolean exists = jdbcClient.sql("""
                         SELECT EXISTS (
-                            SELECT 1 FROM results
-                            WHERE race_distance_id = :distanceId
-                              AND status = 'finished'
+                            SELECT 1 FROM results res
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            WHERE res.race_distance_id = :distanceId
+                              AND (res.status = 'finished'
+                                   OR (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0))
                         )
                         """)
                 .param("distanceId", raceDistanceId)
@@ -402,14 +408,23 @@ public class PostgresRaceRepository implements RaceRepository {
 
         Map<String, UUID> distanceIds = new LinkedHashMap<>();
         for (DiscoveredRace.DiscoveredDistance dist : discovered.distances()) {
+            String rankingMode = (dist.rankingMode() != null && !dist.rankingMode().isBlank())
+                    ? dist.rankingMode()
+                    : RaceDistance.RANKING_TIME;
             UUID distanceId = jdbcClient.sql("""
-                            INSERT INTO race_distances (race_id, label, distance_km, elevation_gain_m, start_time)
-                            VALUES (:raceId, :label, :distanceKm, :elevationGainM, :startTime)
+                            INSERT INTO race_distances (
+                                race_id, label, distance_km, elevation_gain_m, start_time, ranking_mode, duration_minutes
+                            )
+                            VALUES (
+                                :raceId, :label, :distanceKm, :elevationGainM, :startTime, :rankingMode, :durationMinutes
+                            )
                             ON CONFLICT (race_id, label)
                             DO UPDATE SET
                                 distance_km = EXCLUDED.distance_km,
                                 elevation_gain_m = EXCLUDED.elevation_gain_m,
-                                start_time = COALESCE(EXCLUDED.start_time, race_distances.start_time)
+                                start_time = COALESCE(EXCLUDED.start_time, race_distances.start_time),
+                                ranking_mode = EXCLUDED.ranking_mode,
+                                duration_minutes = COALESCE(EXCLUDED.duration_minutes, race_distances.duration_minutes)
                             RETURNING id
                             """)
                     .param("raceId", raceId)
@@ -417,6 +432,8 @@ public class PostgresRaceRepository implements RaceRepository {
                     .param("distanceKm", dist.distanceKm())
                     .param("elevationGainM", dist.elevationGainM())
                     .param("startTime", discovered.startDate())
+                    .param("rankingMode", rankingMode)
+                    .param("durationMinutes", dist.durationMinutes(), Types.INTEGER)
                     .query(UUID.class)
                     .single();
             distanceIds.put(dist.label(), distanceId);
@@ -508,9 +525,11 @@ public class PostgresRaceRepository implements RaceRepository {
 
     private Map<UUID, List<RaceDistance>> fetchDistancesGroupedByRace() {
         List<RaceDistance> allDistances = jdbcClient.sql("""
-                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time
+                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time, ranking_mode, duration_minutes
                         FROM race_distances
-                        ORDER BY distance_km ASC
+                        ORDER BY CASE WHEN ranking_mode = 'distance' THEN 1 ELSE 0 END,
+                                 COALESCE(duration_minutes, 0) DESC,
+                                 distance_km ASC
                         """)
                 .query(this::mapDistance)
                 .list();
@@ -524,10 +543,12 @@ public class PostgresRaceRepository implements RaceRepository {
 
     private List<RaceDistance> findDistancesByRaceId(UUID raceId) {
         return jdbcClient.sql("""
-                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time
+                        SELECT id, race_id, label, distance_km, elevation_gain_m, start_time, ranking_mode, duration_minutes
                         FROM race_distances
                         WHERE race_id = :raceId
-                        ORDER BY distance_km ASC
+                        ORDER BY CASE WHEN ranking_mode = 'distance' THEN 1 ELSE 0 END,
+                                 COALESCE(duration_minutes, 0) DESC,
+                                 distance_km ASC
                         """)
                 .param("raceId", raceId)
                 .query(this::mapDistance)
@@ -557,13 +578,17 @@ public class PostgresRaceRepository implements RaceRepository {
     }
 
     private RaceDistance mapDistance(ResultSet rs, int rowNum) throws SQLException {
+        Object dur = rs.getObject("duration_minutes");
+        Integer durationMinutes = dur != null ? ((Number) dur).intValue() : null;
         return new RaceDistance(
                 rs.getObject("id", UUID.class),
                 rs.getObject("race_id", UUID.class),
                 rs.getString("label"),
                 rs.getBigDecimal("distance_km"),
                 rs.getInt("elevation_gain_m"),
-                rs.getObject("start_time", OffsetDateTime.class)
+                rs.getObject("start_time", OffsetDateTime.class),
+                rs.getString("ranking_mode"),
+                durationMinutes
         );
     }
 

@@ -96,9 +96,9 @@ public class TimingService {
 
     @Transactional
     public ImportCsvResponse importParsedRows(String raceSlug, UUID raceDistanceId, List<ParsedResultRow> rows) {
-        BigDecimal distanceKm = raceRepository.findDistanceById(raceDistanceId)
-                .map(RaceDistance::getDistanceKm)
-                .orElse(null);
+        RaceDistance distance = raceRepository.findDistanceById(raceDistanceId).orElse(null);
+        BigDecimal distanceKm = distance != null ? distance.getDistanceKm() : null;
+        boolean isDistanceRanked = distance != null && distance.isDistanceRanked();
 
         int runnersCreated = 0;
         int resultsUpserted = 0;
@@ -111,35 +111,43 @@ public class TimingService {
         int rejectedFinishedInBatch = 0;
         long fastestValidMs = Long.MAX_VALUE;
         for (ParsedResultRow row : rows) {
-            if (row.finishTime() != null) {
+            boolean hasResultMetric = isDistanceRanked
+                    ? (row.distanceAchievedKm() != null || row.finishTime() != null)
+                    : row.finishTime() != null;
+            if (hasResultMetric) {
                 totalFinishedInBatch++;
                 if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
                     continue;
                 }
-                if (ResultSanityValidator.isNonRunningRoute(row.category())
-                        || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
+                boolean plausible = isDistanceRanked
+                        ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
+                        : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime());
+                if (ResultSanityValidator.isNonRunningRoute(row.category()) || !plausible) {
                     rejectedFinishedInBatch++;
-                } else {
+                } else if (row.finishTime() != null) {
                     fastestValidMs = Math.min(fastestValidMs, row.finishTime().toMillis());
                 }
             }
         }
         if (totalFinishedInBatch >= 10 && rejectedFinishedInBatch * 2 > totalFinishedInBatch) {
-            log.warn("[SanityGate] Aborting batch for {} ({} km): {}/{} finished rows failed running sanity checks (likely cycling/non-running or wrong distance).",
-                    raceSlug, distanceKm, rejectedFinishedInBatch, totalFinishedInBatch);
+            log.warn("[SanityGate] Aborting batch for {} ({} km, mode={}): {}/{} rows failed running sanity checks.",
+                    raceSlug, distanceKm, isDistanceRanked ? "distance" : "time", rejectedFinishedInBatch, totalFinishedInBatch);
             return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
         }
-        if (totalFinishedInBatch >= 5 && fastestValidMs < Long.MAX_VALUE
+        if (!isDistanceRanked && totalFinishedInBatch >= 5 && fastestValidMs < Long.MAX_VALUE
                 && !ResultSanityValidator.isPlausibleWinnerTime(distanceKm, fastestValidMs)) {
-            log.warn("[SanityGate] Aborting batch for {} ({} km): fastest finisher time ({} ms) is implausibly slow for a fixed-distance race (likely a 6h/12h/24h timed or backyard ultra).",
+            log.warn("[SanityGate] Aborting batch for {} ({} km): fastest finisher time ({} ms) is implausibly slow for a fixed-distance race.",
                     raceSlug, distanceKm, fastestValidMs);
             return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
         }
 
         for (ParsedResultRow row : rows) {
+            boolean plausible = isDistanceRanked
+                    ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
+                    : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime());
             if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
                     || ResultSanityValidator.isNonRunningRoute(row.category())
-                    || !ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime())) {
+                    || !plausible) {
                 skippedImplausible++;
                 continue;
             }
@@ -172,7 +180,9 @@ public class TimingService {
                     row.bibNumber(),
                     row.status(),
                     finishTimeMs,
-                    row.category()
+                    row.category(),
+                    isDistanceRanked ? row.distanceAchievedKm() : null,
+                    isDistanceRanked ? row.lapsCompleted() : null
             );
             resultsUpserted++;
         }

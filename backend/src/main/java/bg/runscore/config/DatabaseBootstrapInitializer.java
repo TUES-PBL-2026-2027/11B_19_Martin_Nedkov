@@ -192,6 +192,9 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
             long sporthiveCount = queryCount(
                     stmt, "SELECT COUNT(*) FROM races WHERE slug LIKE 'sh-%'"
             );
+            long timedUltraCount = queryCount(
+                    stmt, "SELECT COUNT(*) FROM race_distances WHERE ranking_mode = 'distance'"
+            );
             long emptyCompletedRtbg = queryCount(stmt, """
                     SELECT COUNT(*) FROM (
                         SELECT r.id
@@ -205,9 +208,10 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                     """);
 
             if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L
-                    || raceTrackingCount == 0L || sporthiveCount == 0L || emptyCompletedRtbg > 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, emptyRtbg={})...",
-                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, emptyCompletedRtbg);
+                    || raceTrackingCount == 0L || sporthiveCount == 0L
+                    || timedUltraCount == 0L || emptyCompletedRtbg > 0L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);

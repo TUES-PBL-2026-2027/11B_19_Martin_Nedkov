@@ -8,6 +8,7 @@ import bg.runscore.domain.transliteration.BulgarianTransliterator;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -48,6 +49,8 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
     private static final Pattern TIME_CLOCK_PATTERN = Pattern.compile("(\\d{1,2}:\\d{2}(?::\\d{2})?)");
+    private static final Pattern PURE_INT_PATTERN = Pattern.compile("^(\\d{1,4})$");
+    private static final Pattern DECIMAL_KM_PATTERN = Pattern.compile("^(\\d{1,3}[.,]\\d{1,3})(?:\\s*(?:km|км))?$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private final HttpClient httpClient;
 
@@ -162,24 +165,49 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
 
             String club = null;
             String category = null;
+            Integer lapsCompleted = null;
+            BigDecimal distanceAchievedKm = null;
             Matcher tdMatcher = TD_PATTERN.matcher(block);
             boolean afterNameCell = false;
             int offsetAfterName = 0;
             while (tdMatcher.find()) {
                 String classes = tdMatcher.group(1);
-                String cellText = cleanText(tdMatcher.group(2));
+                String rawCellHtml = tdMatcher.group(2);
+                String cellText = cleanText(rawCellHtml);
                 if (classes.contains("name")) {
                     afterNameCell = true;
                     offsetAfterName = 0;
                     continue;
                 }
                 if (afterNameCell) {
+                    if (rawCellHtml.contains("OfficialTime")) {
+                        break;
+                    }
                     offsetAfterName++;
                     if (offsetAfterName == 1 && !cellText.isEmpty() && !"-".equals(cellText)) {
                         club = cellText;
                     } else if (offsetAfterName == 2 && !cellText.isEmpty()) {
                         category = cellText;
-                        break;
+                    } else if (offsetAfterName >= 3 && !cellText.isEmpty() && !"-".equals(cellText)) {
+                        Matcher decMatcher = DECIMAL_KM_PATTERN.matcher(cellText);
+                        if (decMatcher.matches()) {
+                            try {
+                                BigDecimal kmVal = new BigDecimal(decMatcher.group(1).replace(',', '.'));
+                                if (kmVal.compareTo(BigDecimal.ZERO) > 0 && kmVal.compareTo(new BigDecimal("500")) <= 0) {
+                                    distanceAchievedKm = kmVal;
+                                }
+                            } catch (NumberFormatException ignored) {
+                                // ignore non-numeric
+                            }
+                        } else {
+                            Matcher intMatcher = PURE_INT_PATTERN.matcher(cellText);
+                            if (intMatcher.matches() && lapsCompleted == null) {
+                                int laps = Integer.parseInt(intMatcher.group(1));
+                                if (laps > 0 && laps <= 5000) {
+                                    lapsCompleted = laps;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -197,7 +225,9 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
                     club,
                     category,
                     ResultStatus.FINISHED,
-                    finishTime
+                    finishTime,
+                    distanceAchievedKm,
+                    lapsCompleted
             ));
         }
 

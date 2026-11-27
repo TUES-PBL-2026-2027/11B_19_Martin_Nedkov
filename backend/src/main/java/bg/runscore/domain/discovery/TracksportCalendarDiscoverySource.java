@@ -1,6 +1,7 @@
 package bg.runscore.domain.discovery;
 
 import bg.runscore.domain.importer.ResultSanityValidator;
+import bg.runscore.domain.model.RaceDistance;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
@@ -73,6 +74,10 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     );
     private static final Pattern METER_NUMBER = Pattern.compile(
             "\\b(\\d{3,4})\\s*(?:m|м)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    private static final Pattern TIMED_HOURS_PATTERN = Pattern.compile(
+            "(?:^|[^a-zа-я0-9])(6|12|24|48)\\s*(?:h|ч)(?:$|[^a-zа-я0-9])",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
     private static final DateTimeFormatter EN_DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -190,11 +195,16 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                     ? RaceStatus.COMPLETED
                     : RaceStatus.UPCOMING;
 
-            List<DiscoveredRace.DiscoveredDistance> distances = parseDistances(body, surface);
+            List<DiscoveredRace.DiscoveredDistance> distances = parseDistances(body, surface, title);
             if (distances.isEmpty()) {
-                distances = List.of(new DiscoveredRace.DiscoveredDistance(
-                        "10 km", new BigDecimal("10.00"), surface == RaceSurface.TRAIL ? 350 : 50, null, null
-                ));
+                DiscoveredRace.DiscoveredDistance timedFallback = buildTimedDistanceFromText(title, "", surface, null);
+                if (timedFallback != null) {
+                    distances = List.of(timedFallback);
+                } else {
+                    distances = List.of(new DiscoveredRace.DiscoveredDistance(
+                            "10 km", new BigDecimal("10.00"), surface == RaceSurface.TRAIL ? 350 : 50, null, null
+                    ));
+                }
             }
 
             String urlSlug = eventUrl.substring(eventUrl.lastIndexOf('/') + 1);
@@ -271,6 +281,20 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
 
             if (ResultSanityValidator.isNonRunningRoute(routeSlug)
                     || ResultSanityValidator.isNonRunningRoute(routeText)) {
+                continue;
+            }
+
+            // First check for fixed-time (6h/12h/24h/48h) or Backyard Ultra endurance formats
+            DiscoveredRace.DiscoveredDistance timedDist = buildTimedDistanceFromText(
+                    routeText, routeSlug, race.surface(), routeUrl
+            );
+            if (timedDist == null && ResultSanityValidator.isTimedOrBackyardRace(race.name())
+                    && extractKmFromLabel(routeText) == null
+                    && extractKmFromLabel(routeSlug.replace('-', ' ')) == null) {
+                timedDist = buildTimedDistanceFromText(race.name(), routeSlug, race.surface(), routeUrl);
+            }
+            if (timedDist != null) {
+                routeDistances.putIfAbsent(timedDist.label(), timedDist);
                 continue;
             }
 
@@ -363,12 +387,70 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
         return !ResultSanityValidator.hasNonRunningSportKeyword(title);
     }
 
-    private List<DiscoveredRace.DiscoveredDistance> parseDistances(String cardBody, RaceSurface surface) {
+    private DiscoveredRace.DiscoveredDistance buildTimedDistanceFromText(
+            String primaryText,
+            String secondarySlug,
+            RaceSurface surface,
+            String routeUrl
+    ) {
+        String combined = (primaryText == null ? "" : primaryText) + " "
+                + (secondarySlug == null ? "" : secondarySlug.replace('-', ' '));
+        String lower = combined.toLowerCase(Locale.ROOT);
+        if (ResultSanityValidator.isNonRunningRoute(combined)) {
+            return null;
+        }
+        String providerKey = routeUrl != null ? "tracksport-live" : null;
+
+        Matcher hm = TIMED_HOURS_PATTERN.matcher(lower);
+        if (hm.find()) {
+            int hours = Integer.parseInt(hm.group(1));
+            String label = hours + "h Run";
+            return new DiscoveredRace.DiscoveredDistance(
+                    label,
+                    new BigDecimal("1.00"),
+                    0,
+                    providerKey,
+                    routeUrl,
+                    RaceDistance.RANKING_DISTANCE,
+                    hours * 60
+            );
+        }
+        if (lower.contains("backyard") || lower.contains("last man standing")) {
+            return new DiscoveredRace.DiscoveredDistance(
+                    "Backyard Ultra",
+                    new BigDecimal("6.71"),
+                    surface == RaceSurface.TRAIL ? 120 : 20,
+                    providerKey,
+                    routeUrl,
+                    RaceDistance.RANKING_DISTANCE,
+                    null
+            );
+        }
+        if (lower.contains("стената run") || lower.contains("stenata")) {
+            return new DiscoveredRace.DiscoveredDistance(
+                    "Endurance Laps",
+                    new BigDecimal("1.00"),
+                    0,
+                    providerKey,
+                    routeUrl,
+                    RaceDistance.RANKING_DISTANCE,
+                    null
+            );
+        }
+        return null;
+    }
+
+    private List<DiscoveredRace.DiscoveredDistance> parseDistances(String cardBody, RaceSurface surface, String title) {
         Map<String, DiscoveredRace.DiscoveredDistance> unique = new LinkedHashMap<>();
         Matcher m = ROUTE_BADGE_PATTERN.matcher(cardBody);
         while (m.find()) {
             String badge = clean(m.group(1));
             if (ResultSanityValidator.isNonRunningRoute(badge)) {
+                continue;
+            }
+            DiscoveredRace.DiscoveredDistance timed = buildTimedDistanceFromText(badge, "", surface, null);
+            if (timed != null) {
+                unique.putIfAbsent(timed.label(), timed);
                 continue;
             }
             Matcher kmMatcher = KM_NUMBER.matcher(badge);
@@ -382,6 +464,12 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
                             ? (int) Math.round(km.doubleValue() * 14)
                             : (int) Math.round(km.doubleValue() * 6);
                 unique.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(label, km, estimatedElev, null, null));
+            }
+        }
+        if (unique.isEmpty() && ResultSanityValidator.isTimedOrBackyardRace(title)) {
+            DiscoveredRace.DiscoveredDistance timed = buildTimedDistanceFromText(title, "", surface, null);
+            if (timed != null) {
+                unique.put(timed.label(), timed);
             }
         }
         return new ArrayList<>(unique.values());

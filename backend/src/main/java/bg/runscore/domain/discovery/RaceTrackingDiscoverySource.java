@@ -1,6 +1,7 @@
 package bg.runscore.domain.discovery;
 
 import bg.runscore.domain.importer.ResultSanityValidator;
+import bg.runscore.domain.model.RaceDistance;
 import bg.runscore.domain.model.RaceStatus;
 import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
@@ -153,6 +154,23 @@ public class RaceTrackingDiscoverySource implements RaceDiscoverySource {
             if (ResultSanityValidator.isNonRunningRoute(routeTitle)) {
                 continue;
             }
+
+            boolean isBackyard = ResultSanityValidator.isTimedOrBackyardRace(title + " " + routeTitle + " " + context);
+            if (isBackyard) {
+                BigDecimal lapKm = parseDistanceKm(combined);
+                if (lapKm == null || lapKm.compareTo(new BigDecimal("1.0")) < 0 || lapKm.compareTo(new BigDecimal("25")) > 0) {
+                    lapKm = new BigDecimal("6.71");
+                }
+                int elev = parseElevation(combined, lapKm);
+                String label = "Backyard Ultra";
+                String feedUrl = eventBaseUrl + "results.php?race_id=" + raceId
+                        + "#mode=backyard&lapKm=" + lapKm.stripTrailingZeros().toPlainString();
+                distancesByLabel.putIfAbsent(label, new DiscoveredRace.DiscoveredDistance(
+                        label, lapKm, elev, "race-tracking", feedUrl, RaceDistance.RANKING_DISTANCE, null
+                ));
+                continue;
+            }
+
             // Skip kids/mini runs < 2km or unstarted events with 0 finishers
             if (combined.toLowerCase(Locale.ROOT).contains("finished: 0")
                     && !combined.toLowerCase(Locale.ROOT).contains("race finished")) {

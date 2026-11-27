@@ -5,6 +5,8 @@ export interface RaceDistance {
   elevationGainM: number;
   difficultyIndex: number;
   startTime: string | null;
+  rankingMode?: 'time' | 'distance';
+  durationMinutes?: number | null;
 }
 
 export type RaceSurfaceType = 'road' | 'trail' | 'track' | 'cross_country';
@@ -85,6 +87,9 @@ export interface LeaderboardEntry {
   overallRank: number | null;
   genderRank: number | null;
   categoryRank: number | null;
+  rankingMode?: 'time' | 'distance';
+  distanceAchievedKm?: number | null;
+  lapsCompleted?: number | null;
 }
 
 export interface LiveStanding {
@@ -168,6 +173,9 @@ export interface RunnerHistory {
   overallRank: number | null;
   genderRank: number | null;
   category: string | null;
+  rankingMode?: 'time' | 'distance';
+  distanceAchievedKm?: number | null;
+  lapsCompleted?: number | null;
 }
 
 export interface RunnerProfile extends RunnerSummary {

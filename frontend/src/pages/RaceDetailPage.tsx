@@ -158,6 +158,7 @@ export function RaceDetailPage() {
   }
 
   const activeDistance = race.distances.find((d) => d.id === selectedDistanceId);
+  const isDistanceRanked = activeDistance?.rankingMode === 'distance';
   const distanceCheckpoints = race.checkpoints.filter(
     (cp) => cp.raceDistanceId === selectedDistanceId
   );
@@ -168,12 +169,17 @@ export function RaceDetailPage() {
     editions.length > 1 &&
     new Set(editions.map((e) => e.editionYear)).size < editions.length;
 
-  const matchingCourseRecords = (race.courseRecords ?? []).filter(
-    (cr) => !activeDistance || Math.abs(cr.distanceKm - activeDistance.distanceKm) <= 0.6
-  );
+  const matchingCourseRecords = isDistanceRanked
+    ? []
+    : (race.courseRecords ?? []).filter(
+        (cr) => !activeDistance || Math.abs(cr.distanceKm - activeDistance.distanceKm) <= 0.6
+      );
 
-  const finishedEntries = leaderboard.filter((e) => e.finishTimeMs !== null);
-  const leaderTimeMs = finishedEntries[0]?.finishTimeMs ?? null;
+  const finishedEntries = isDistanceRanked
+    ? leaderboard.filter((e) => e.distanceAchievedKm != null && e.distanceAchievedKm > 0)
+    : leaderboard.filter((e) => e.finishTimeMs !== null);
+  const leaderTimeMs = !isDistanceRanked ? (finishedEntries[0]?.finishTimeMs ?? null) : null;
+  const leaderDistanceKm = isDistanceRanked ? (finishedEntries[0]?.distanceAchievedKm ?? null) : null;
   const getDisplayRank = (entry: LeaderboardEntry): number | null =>
     genderFilter ? (entry.genderRank ?? entry.overallRank) : entry.overallRank;
   const showPodium =
@@ -675,12 +681,33 @@ export function RaceDetailPage() {
                       {entry.club ?? entry.category ?? entry.gender}
                     </div>
                     <div className="mt-3 flex items-baseline justify-between border-t border-neutral-100 pt-2.5">
-                      <span className="font-mono-time text-lg font-extrabold text-neutral-900">
-                        {entry.finishTimeFormatted}
-                      </span>
-                      <span className="font-mono-time text-xs font-semibold text-neutral-500">
-                        {entry.pacePerKm} /km
-                      </span>
+                      {isDistanceRanked && entry.distanceAchievedKm != null ? (
+                        <>
+                          <div>
+                            <span className="font-mono-time text-lg font-extrabold text-neutral-900">
+                              {Number(entry.distanceAchievedKm).toFixed(2)} km
+                            </span>
+                            {entry.lapsCompleted != null && (
+                              <span className="ml-1.5 font-mono-time text-xs font-semibold text-neutral-500">
+                                ({entry.lapsCompleted} laps)
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono-time text-xs font-semibold text-neutral-500">
+                            {entry.finishTimeFormatted ?? '—'}
+                            {entry.pacePerKm ? ` · ${entry.pacePerKm}/km` : ''}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono-time text-lg font-extrabold text-neutral-900">
+                            {entry.finishTimeFormatted}
+                          </span>
+                          <span className="font-mono-time text-xs font-semibold text-neutral-500">
+                            {entry.pacePerKm} /km
+                          </span>
+                        </>
+                      )}
                     </div>
                   </Link>
                 );
@@ -758,19 +785,34 @@ export function RaceDetailPage() {
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       <div className="text-right">
-                        <div className="font-mono-time text-sm font-extrabold text-neutral-900">
-                          {row.finishTimeFormatted ?? '—'}
-                        </div>
-                        <div className="font-mono-time text-[11px] text-neutral-500">
-                          {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
-                          {row.finishTimeMs !== null &&
-                          leaderTimeMs !== null &&
-                          row.finishTimeMs > leaderTimeMs
-                            ? ` · ${formatGapMs(row.finishTimeMs - leaderTimeMs)}`
-                            : ''}
-                        </div>
+                        {isDistanceRanked && row.distanceAchievedKm != null ? (
+                          <>
+                            <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                              {Number(row.distanceAchievedKm).toFixed(2)} km
+                            </div>
+                            <div className="font-mono-time text-[11px] text-neutral-500">
+                              {row.lapsCompleted != null ? `${row.lapsCompleted} laps · ` : ''}
+                              {row.finishTimeFormatted ?? '—'}
+                              {row.pacePerKm ? ` · ${row.pacePerKm}/km` : ''}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-mono-time text-sm font-extrabold text-neutral-900">
+                              {row.finishTimeFormatted ?? '—'}
+                            </div>
+                            <div className="font-mono-time text-[11px] text-neutral-500">
+                              {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
+                              {row.finishTimeMs !== null &&
+                              leaderTimeMs !== null &&
+                              row.finishTimeMs > leaderTimeMs
+                                ? ` · ${formatGapMs(row.finishTimeMs - leaderTimeMs)}`
+                                : ''}
+                            </div>
+                          </>
+                        )}
                       </div>
-                      {row.finishTimeFormatted && (
+                      {(row.finishTimeFormatted || row.distanceAchievedKm != null) && (
                         <button
                           type="button"
                           aria-label="Share story card"
@@ -783,7 +825,10 @@ export function RaceDetailPage() {
                               distanceLabel: row.distanceLabel,
                               runnerName: row.runnerName,
                               club: row.club,
-                              finishTimeFormatted: row.finishTimeFormatted!,
+                              finishTimeFormatted:
+                                isDistanceRanked && row.distanceAchievedKm != null
+                                  ? `${Number(row.distanceAchievedKm).toFixed(2)} km`
+                                  : row.finishTimeFormatted!,
                               pacePerKm: row.pacePerKm,
                               overallRank: row.overallRank,
                               genderRank: row.genderRank,
@@ -812,8 +857,17 @@ export function RaceDetailPage() {
                     <th className="px-4 py-3">Bib</th>
                     <th className="px-4 py-3">Runner</th>
                     <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3 text-right">Time</th>
-                    <th className="px-4 py-3 text-right">Gap</th>
+                    {isDistanceRanked ? (
+                      <>
+                        <th className="px-4 py-3 text-right">Distance</th>
+                        <th className="px-4 py-3 text-right">Time</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-4 py-3 text-right">Time</th>
+                        <th className="px-4 py-3 text-right">Gap</th>
+                      </>
+                    )}
                     <th className="px-4 py-3 text-right">Pace</th>
                     <th className="w-10 px-3 py-3" />
                   </tr>
@@ -916,19 +970,46 @@ export function RaceDetailPage() {
                             </span>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
-                          {row.finishTimeFormatted ?? '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-400">
-                          {row.finishTimeMs !== null && leaderTimeMs !== null
-                            ? formatGapMs(row.finishTimeMs - leaderTimeMs)
-                            : '—'}
-                        </td>
+                        {isDistanceRanked ? (
+                          <>
+                            <td className="px-4 py-3 text-right">
+                              <div className="font-mono-time font-bold text-neutral-900">
+                                {row.distanceAchievedKm != null
+                                  ? `${Number(row.distanceAchievedKm).toFixed(2)} km`
+                                  : '—'}
+                              </div>
+                              <div className="font-mono-time text-[11px] text-neutral-400">
+                                {row.lapsCompleted != null ? `${row.lapsCompleted} laps` : ''}
+                                {row.distanceAchievedKm != null &&
+                                leaderDistanceKm != null &&
+                                Number(row.distanceAchievedKm) < Number(leaderDistanceKm)
+                                  ? `${row.lapsCompleted != null ? ' · ' : ''}-${(
+                                      Number(leaderDistanceKm) - Number(row.distanceAchievedKm)
+                                    ).toFixed(2)} km`
+                                  : ''}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-time text-xs font-semibold text-neutral-600">
+                              {row.finishTimeFormatted ?? '—'}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="px-4 py-3 text-right font-mono-time font-bold text-neutral-900">
+                              {row.finishTimeFormatted ?? '—'}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-time text-xs text-neutral-400">
+                              {row.finishTimeMs !== null && leaderTimeMs !== null
+                                ? formatGapMs(row.finishTimeMs - leaderTimeMs)
+                                : '—'}
+                            </td>
+                          </>
+                        )}
                         <td className="px-4 py-3 text-right font-mono-time text-xs font-semibold text-neutral-600">
                           {row.pacePerKm ? `${row.pacePerKm} /km` : '—'}
                         </td>
                         <td className="px-3 py-3 text-right">
-                          {row.finishTimeFormatted && (
+                          {(row.finishTimeFormatted || row.distanceAchievedKm != null) && (
                             <button
                               type="button"
                               title="Share story card"
@@ -941,7 +1022,10 @@ export function RaceDetailPage() {
                                   distanceLabel: row.distanceLabel,
                                   runnerName: row.runnerName,
                                   club: row.club,
-                                  finishTimeFormatted: row.finishTimeFormatted!,
+                                  finishTimeFormatted:
+                                    isDistanceRanked && row.distanceAchievedKm != null
+                                      ? `${Number(row.distanceAchievedKm).toFixed(2)} km`
+                                      : row.finishTimeFormatted!,
                                   pacePerKm: row.pacePerKm,
                                   overallRank: row.overallRank,
                                   genderRank: row.genderRank,

@@ -8,6 +8,8 @@ import bg.runscore.domain.transliteration.BulgarianTransliterator;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +41,8 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
     );
     private static final Pattern TIME_PATTERN = Pattern.compile("\\b(\\d{1,2}:\\d{2}:\\d{2})\\b");
     private static final Pattern BIB_PATTERN = Pattern.compile("^\\s*(\\d{1,6})\\b");
+    private static final Pattern CHECK_LAP_PATTERN = Pattern.compile("@\\s*(?:check|lap|loop|кръг)\\s*(\\d{1,4})\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern FRAGMENT_LAP_KM_PATTERN = Pattern.compile("lapKm=([0-9]+(?:\\.[0-9]+)?)", Pattern.CASE_INSENSITIVE);
 
     private final HttpClient httpClient;
 
@@ -81,7 +85,20 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
             throw new IllegalArgumentException("URL must point to race-tracking.com");
         }
 
-        HttpRequest req = HttpRequest.newBuilder(uri)
+        String fragment = uri.getFragment() == null ? "" : uri.getFragment();
+        boolean backyardMode = fragment.toLowerCase(Locale.ROOT).contains("mode=backyard");
+        BigDecimal lapKm = null;
+        if (backyardMode) {
+            Matcher lm = FRAGMENT_LAP_KM_PATTERN.matcher(fragment);
+            if (lm.find()) {
+                lapKm = new BigDecimal(lm.group(1));
+            } else {
+                lapKm = new BigDecimal("6.71");
+            }
+        }
+        String fetchUrl = url.contains("#") ? url.substring(0, url.indexOf('#')) : url;
+
+        HttpRequest req = HttpRequest.newBuilder(URI.create(fetchUrl.trim()))
                 .timeout(Duration.ofSeconds(20))
                 .header("User-Agent", "RunHub-Sync/1.0 (+https://github.com/MNedkov09/runscore-bg)")
                 .GET()
@@ -91,7 +108,7 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
             if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
                 throw new IllegalStateException("race-tracking.com returned HTTP " + resp.statusCode());
             }
-            List<ParsedResultRow> rows = parseResultsHtml(resp.body());
+            List<ParsedResultRow> rows = parseResultsHtml(resp.body(), backyardMode, lapKm);
             return new SyncPayload(
                     rows,
                     List.of(),
@@ -106,9 +123,17 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
     }
 
     public List<ParsedResultRow> parseResultsHtml(String html) {
+        return parseResultsHtml(html, false, null);
+    }
+
+    public List<ParsedResultRow> parseResultsHtml(String html, boolean backyardMode, BigDecimal lapKm) {
         if (html == null || html.isBlank()) {
             throw new IllegalArgumentException("Empty HTML received from race-tracking.com");
         }
+
+        BigDecimal effectiveLapKm = (lapKm != null && lapKm.compareTo(BigDecimal.ZERO) > 0)
+                ? lapKm
+                : new BigDecimal("6.71");
 
         List<ParsedResultRow> rows = new ArrayList<>();
         Set<String> seenRunners = new HashSet<>();
@@ -127,10 +152,37 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
             }
 
             // Cell 5 contains "<B>02:10:35</B><div class=t1>24.9 km</div><div class=t0>@ Final</div>"
+            // or in Backyard Ultra: "<B>23:24:45</B><div class=t1>0 km</div><div class=t0>@ Check24</div>"
             String statusCell = rawCells.get(5);
             String statusPlain = stripTags(statusCell).toLowerCase(Locale.ROOT);
-            if (!statusPlain.contains("@ final") && !statusPlain.contains("finished") && !statusPlain.contains("финал")) {
-                continue; // Skip DNS, DNF, DSQ, or still-on-course runners
+
+            Integer lapsCompleted = null;
+            BigDecimal distanceAchievedKm = null;
+            ResultStatus resultStatus = ResultStatus.FINISHED;
+
+            if (backyardMode) {
+                Matcher lapMatcher = CHECK_LAP_PATTERN.matcher(statusPlain);
+                if (!lapMatcher.find()) {
+                    continue; // Skip DNS / 0-lap starters
+                }
+                int laps = Integer.parseInt(lapMatcher.group(1));
+                if (laps <= 0) {
+                    continue;
+                }
+                lapsCompleted = laps;
+                distanceAchievedKm = effectiveLapKm
+                        .multiply(BigDecimal.valueOf(laps))
+                        .setScale(2, RoundingMode.HALF_UP);
+                // In Backyard Ultra, only the Last Man Standing has rank "1" in cell 0; all others are DNF
+                String rankCell = stripTags(rawCells.get(0)).toUpperCase(Locale.ROOT);
+                boolean isLastManStanding = rankCell.equals("1")
+                        || statusPlain.contains("@ final")
+                        || statusPlain.contains("finished");
+                resultStatus = isLastManStanding ? ResultStatus.FINISHED : ResultStatus.DNF;
+            } else {
+                if (!statusPlain.contains("@ final") && !statusPlain.contains("finished") && !statusPlain.contains("финал")) {
+                    continue; // Skip DNS, DNF, DSQ, or still-on-course runners
+                }
             }
 
             Matcher timeMatcher = TIME_PATTERN.matcher(statusPlain);
@@ -176,8 +228,10 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
                     null,
                     null,
                     category,
-                    ResultStatus.FINISHED,
-                    finishTime
+                    resultStatus,
+                    finishTime,
+                    distanceAchievedKm,
+                    lapsCompleted
             ));
         }
 

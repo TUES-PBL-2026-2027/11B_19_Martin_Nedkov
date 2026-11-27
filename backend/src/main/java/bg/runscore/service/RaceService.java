@@ -161,7 +161,9 @@ public class RaceService {
                 distance.getElevationGainM(),
                 // Polymorphic dispatch on RoadRace / TrailRace / TrackRace / CrossCountryRace!
                 race.calculateDifficultyIndex(distance),
-                distance.getStartTime()
+                distance.getStartTime(),
+                distance.getRankingMode(),
+                distance.getDurationMinutes()
         );
     }
 }

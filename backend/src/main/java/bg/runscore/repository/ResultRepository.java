@@ -4,6 +4,7 @@ import bg.runscore.domain.model.ResultStatus;
 import bg.runscore.dto.LeaderboardEntryDto;
 import bg.runscore.dto.LiveStandingDto;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -15,13 +16,26 @@ public interface ResultRepository {
 
     List<LiveStandingDto> findLiveStandings(String raceSlug, UUID distanceId);
 
-    void upsertResult(
+    default void upsertResult(
             UUID raceDistanceId,
             UUID runnerId,
             String bibNumber,
             ResultStatus status,
             Long finishTimeMs,
             String category
+    ) {
+        upsertResult(raceDistanceId, runnerId, bibNumber, status, finishTimeMs, category, null, null);
+    }
+
+    void upsertResult(
+            UUID raceDistanceId,
+            UUID runnerId,
+            String bibNumber,
+            ResultStatus status,
+            Long finishTimeMs,
+            String category,
+            BigDecimal distanceAchievedKm,
+            Integer lapsCompleted
     );
 
     Optional<UUID> findResultIdByDistanceAndBib(UUID raceDistanceId, String bibNumber);

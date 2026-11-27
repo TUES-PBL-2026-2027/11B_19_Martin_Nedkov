@@ -7,12 +7,17 @@ import java.util.UUID;
 
 public class RaceDistance {
 
+    public static final String RANKING_TIME = "time";
+    public static final String RANKING_DISTANCE = "distance";
+
     private final UUID id;
     private final UUID raceId;
     private final String label;
     private final BigDecimal distanceKm;
     private final int elevationGainM;
     private final OffsetDateTime startTime;
+    private final String rankingMode;
+    private final Integer durationMinutes;
 
     public RaceDistance(
             UUID id,
@@ -21,6 +26,19 @@ public class RaceDistance {
             BigDecimal distanceKm,
             int elevationGainM,
             OffsetDateTime startTime
+    ) {
+        this(id, raceId, label, distanceKm, elevationGainM, startTime, RANKING_TIME, null);
+    }
+
+    public RaceDistance(
+            UUID id,
+            UUID raceId,
+            String label,
+            BigDecimal distanceKm,
+            int elevationGainM,
+            OffsetDateTime startTime,
+            String rankingMode,
+            Integer durationMinutes
     ) {
         if (label == null || label.isBlank()) {
             throw new IllegalArgumentException("Distance label must not be blank");
@@ -37,6 +55,8 @@ public class RaceDistance {
         this.distanceKm = distanceKm;
         this.elevationGainM = elevationGainM;
         this.startTime = startTime;
+        this.rankingMode = RANKING_DISTANCE.equalsIgnoreCase(rankingMode) ? RANKING_DISTANCE : RANKING_TIME;
+        this.durationMinutes = durationMinutes;
     }
 
     public UUID getId() {
@@ -61,5 +81,17 @@ public class RaceDistance {
 
     public OffsetDateTime getStartTime() {
         return startTime;
+    }
+
+    public String getRankingMode() {
+        return rankingMode;
+    }
+
+    public Integer getDurationMinutes() {
+        return durationMinutes;
+    }
+
+    public boolean isDistanceRanked() {
+        return RANKING_DISTANCE.equals(rankingMode);
     }
 }

@@ -6,6 +6,7 @@ import bg.runscore.dto.LiveStandingDto;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -41,31 +42,67 @@ public class PostgresResultRepository implements ResultRepository {
                            rd.id AS race_distance_id,
                            rd.label AS distance_label,
                            rd.distance_km,
+                           rd.ranking_mode,
+                           res.distance_achieved_km,
+                           res.laps_completed,
                            res.finish_time_ms,
                            format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
-                           format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km,
                            CASE
-                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN
+                               WHEN rd.ranking_mode = 'distance' THEN
+                                   format_pace_per_km(res.finish_time_ms, res.distance_achieved_km)
+                               ELSE
+                                   format_pace_per_km(res.finish_time_ms, rd.distance_km)
+                           END AS pace_per_km,
+                           CASE
+                               WHEN (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                 OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL) THEN
                                    RANK() OVER (
                                        PARTITION BY res.race_distance_id
-                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
-                                                res.finish_time_ms ASC NULLS LAST
+                                       ORDER BY
+                                           CASE
+                                               WHEN (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                                 OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL) THEN 0
+                                               ELSE 1
+                                           END,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.distance_achieved_km, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.laps_completed, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' AND res.status = 'finished' THEN 0 ELSE 1 END ASC,
+                                           res.finish_time_ms ASC NULLS LAST
                                    )
                            END AS overall_rank,
                            CASE
-                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN
+                               WHEN (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                 OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL) THEN
                                    RANK() OVER (
                                        PARTITION BY res.race_distance_id, run.gender
-                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
-                                                res.finish_time_ms ASC NULLS LAST
+                                       ORDER BY
+                                           CASE
+                                               WHEN (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                                 OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL) THEN 0
+                                               ELSE 1
+                                           END,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.distance_achieved_km, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.laps_completed, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' AND res.status = 'finished' THEN 0 ELSE 1 END ASC,
+                                           res.finish_time_ms ASC NULLS LAST
                                    )
                            END AS gender_rank,
                            CASE
-                               WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL AND res.category IS NOT NULL THEN
+                               WHEN ((rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                  OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL))
+                                 AND res.category IS NOT NULL THEN
                                    RANK() OVER (
                                        PARTITION BY res.race_distance_id, res.category
-                                       ORDER BY CASE WHEN res.status = 'finished' AND res.finish_time_ms IS NOT NULL THEN 0 ELSE 1 END,
-                                                res.finish_time_ms ASC NULLS LAST
+                                       ORDER BY
+                                           CASE
+                                               WHEN (rd.ranking_mode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
+                                                 OR (rd.ranking_mode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL) THEN 0
+                                               ELSE 1
+                                           END,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.distance_achieved_km, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' THEN -COALESCE(res.laps_completed, 0) ELSE 0 END ASC,
+                                           CASE WHEN rd.ranking_mode = 'distance' AND res.status = 'finished' THEN 0 ELSE 1 END ASC,
+                                           res.finish_time_ms ASC NULLS LAST
                                    )
                            END AS category_rank
                     FROM races ra
@@ -87,6 +124,7 @@ public class PostgresResultRepository implements ResultRepository {
                 )
                 SELECT result_id, runner_id, runner_slug, bib_number, runner_name,
                        gender, club, category, status, distance_label, distance_km,
+                       ranking_mode, distance_achieved_km, laps_completed,
                        finish_time_ms, finish_time_formatted, pace_per_km,
                        overall_rank, gender_rank, category_rank
                 FROM base
@@ -167,17 +205,27 @@ public class PostgresResultRepository implements ResultRepository {
             String bibNumber,
             ResultStatus status,
             Long finishTimeMs,
-            String category
+            String category,
+            BigDecimal distanceAchievedKm,
+            Integer lapsCompleted
     ) {
         jdbcClient.sql("""
-                        INSERT INTO results (race_distance_id, runner_id, bib_number, status, finish_time_ms, category)
-                        VALUES (:raceDistanceId, :runnerId, :bibNumber, :status, :finishTimeMs, :category)
+                        INSERT INTO results (
+                            race_distance_id, runner_id, bib_number, status, finish_time_ms, category,
+                            distance_achieved_km, laps_completed
+                        )
+                        VALUES (
+                            :raceDistanceId, :runnerId, :bibNumber, :status, :finishTimeMs, :category,
+                            :distanceAchievedKm, :lapsCompleted
+                        )
                         ON CONFLICT (race_distance_id, runner_id)
                         DO UPDATE SET
                             bib_number = COALESCE(EXCLUDED.bib_number, results.bib_number),
                             status = EXCLUDED.status,
                             finish_time_ms = EXCLUDED.finish_time_ms,
                             category = COALESCE(EXCLUDED.category, results.category),
+                            distance_achieved_km = COALESCE(EXCLUDED.distance_achieved_km, results.distance_achieved_km),
+                            laps_completed = COALESCE(EXCLUDED.laps_completed, results.laps_completed),
                             updated_at = NOW()
                         """)
                 .param("raceDistanceId", raceDistanceId)
@@ -186,6 +234,8 @@ public class PostgresResultRepository implements ResultRepository {
                 .param("status", status.getDbValue())
                 .param("finishTimeMs", finishTimeMs, Types.BIGINT)
                 .param("category", category, Types.VARCHAR)
+                .param("distanceAchievedKm", distanceAchievedKm, Types.NUMERIC)
+                .param("lapsCompleted", lapsCompleted, Types.INTEGER)
                 .update();
     }
 
@@ -272,7 +322,10 @@ public class PostgresResultRepository implements ResultRepository {
                 rs.getString("pace_per_km"),
                 toNullableInt(rs, "overall_rank"),
                 toNullableInt(rs, "gender_rank"),
-                toNullableInt(rs, "category_rank")
+                toNullableInt(rs, "category_rank"),
+                rs.getString("ranking_mode"),
+                rs.getBigDecimal("distance_achieved_km"),
+                toNullableInt(rs, "laps_completed")
         );
     }
 

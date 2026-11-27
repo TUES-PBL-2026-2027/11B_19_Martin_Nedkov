@@ -25,11 +25,11 @@ All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 |---|---|---|
 | `race_series` | `PK (id)` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')` |
 | `races` | `PK (id)`, `FK series_id → race_series(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `surface IN ('road', 'trail', 'track', 'cross_country')`; `status IN ('upcoming', 'live', 'completed', 'cancelled')`; `edition_year BETWEEN 1950 AND 2100` |
-| `race_distances` | `PK (id)`, `FK race_id → races(id) ON DELETE CASCADE` | `distance_km > 0`; `elevation_gain_m >= 0`; `UNIQUE (race_id, label)` |
+| `race_distances` | `PK (id)`, `FK race_id → races(id) ON DELETE CASCADE` | `distance_km > 0`; `elevation_gain_m >= 0`; `ranking_mode IN ('time', 'distance')`; `duration_minutes IS NULL OR duration_minutes > 0`; `UNIQUE (race_id, label)` |
 | `users` | `PK (id)` | `email` `UNIQUE`; `role IN ('runner', 'organizer', 'admin')`; `email_verified BOOLEAN` |
 | `auth_tokens` | `PK (id)`, `FK user_id → users(id) ON DELETE CASCADE` | `token_type IN ('email_verify', 'password_reset')`; stores SHA-256 `code_hash` with `expires_at` and single-use `used_at` |
 | `runners` | `PK (id)`, `FK user_id → users(id) ON DELETE SET NULL` | `slug` `UNIQUE`; `user_id` `UNIQUE`; `strava_athlete_id` `UNIQUE`; `gender IN ('M', 'F', 'Other')`; `birth_year BETWEEN 1920 AND 2025` |
-| `results` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE`, `FK runner_id → runners(id) ON DELETE RESTRICT` | `status IN ('registered', 'running', 'finished', 'dnf', 'dns', 'dsq')`; `finish_time_ms IS NULL OR finish_time_ms > 0`; `UNIQUE (race_distance_id, runner_id)`; `UNIQUE (race_distance_id, bib_number)` |
+| `results` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE`, `FK runner_id → runners(id) ON DELETE RESTRICT` | `status IN ('registered', 'running', 'finished', 'dnf', 'dns', 'dsq')`; `finish_time_ms IS NULL OR finish_time_ms > 0`; `distance_achieved_km >= 0`; `laps_completed >= 0`; `UNIQUE (race_distance_id, runner_id)`; `UNIQUE (race_distance_id, bib_number)` |
 | `checkpoints` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `distance_km >= 0`; `order_index > 0`; `UNIQUE (race_distance_id, order_index)` |
 | `split_events` | `PK (id)`, `FK result_id → results(id) ON DELETE CASCADE`, `FK checkpoint_id → checkpoints(id) ON DELETE CASCADE` | `elapsed_ms > 0`; `UNIQUE (result_id, checkpoint_id)` |
 | `personal_records` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE` | `distance_km > 0`; `time_ms > 0`; `verification_source IN ('official_race', 'strava', 'self_reported')`; `UNIQUE (runner_id, verification_source, external_activity_id)` |
@@ -82,6 +82,7 @@ All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `idx_runners_*_trgm` & `idx_races_name_trgm` | `GIN (... gin_trgm_ops)` (`pg_trgm` extension) | Sub-10ms substring `ILIKE '%query%'` search across Cyrillic & Latin runner/club/race names |
 | `idx_runners_directory_fast` | `runners (is_hidden, races_count DESC, full_name ASC)` | Instant paginated Runners Hub sorting using trigger-maintained `runners.races_count` (`trg_results_sync_runner_races_count`) |
 | `idx_auth_tokens_user_type` & `idx_auth_tokens_active_hash` | `auth_tokens (user_id, token_type, created_at DESC)` + partial `(code_hash) WHERE used_at IS NULL` | FK index on `auth_tokens.user_id`, 60s resend cooldown checks, and fast single-use SHA-256 code lookup |
+| `idx_results_distance_achieved` | `results (race_distance_id, distance_achieved_km DESC NULLS LAST, laps_completed DESC NULLS LAST, finish_time_ms ASC NULLS LAST) WHERE distance_achieved_km IS NOT NULL` | Partial B-Tree index for 6h/12h/24h timed runs and Backyard Ultra leaderboards ranked by distance & laps covered |
 
 ---
 
