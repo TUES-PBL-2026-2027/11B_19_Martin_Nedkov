@@ -18,6 +18,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import type { LiveStanding, RaceSummary, RaceSurfaceType } from '../types/api';
 import { readCache, writeCache } from '../utils/apiCache';
+import { usePageMeta } from '../utils/seo';
 
 const STATUS_TABS = [
   { key: '', label: 'All' },
@@ -91,6 +92,12 @@ function formatDistancesSummary(race: RaceSummary): string {
 }
 
 export function RacesPage() {
+  usePageMeta({
+    title: 'RunHub Bulgaria — Running Races, Calendar & Official Results',
+    description:
+      'Browse upcoming and completed Bulgarian running races across road, trail, track, and cross country with official results and live splits.',
+    canonicalPath: '/',
+  });
   const { user } = useAuth();
   const initialCachedRaces = readCache<RaceSummary[]>('races:all', 1000 * 60 * 60 * 12, true);
   const [races, setRaces] = useState<RaceSummary[]>(initialCachedRaces ?? []);

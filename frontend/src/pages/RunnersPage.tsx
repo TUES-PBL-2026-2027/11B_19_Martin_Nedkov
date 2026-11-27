@@ -18,10 +18,17 @@ import { LoadingNotice } from '../components/LoadingNotice';
 import { useAuth } from '../context/AuthContext';
 import type { RunnerDirectoryPage } from '../types/api';
 import { readCache, writeCache } from '../utils/apiCache';
+import { usePageMeta } from '../utils/seo';
 
 const PAGE_SIZE = 24;
 
 export function RunnersPage() {
+  usePageMeta({
+    title: 'Runners Directory — RunHub Bulgaria',
+    description:
+      'Search thousands of Bulgarian runners, running clubs, best recorded times, and 3-year race histories across Bulgaria.',
+    canonicalPath: '/runners',
+  });
   const navigate = useNavigate();
   const { user, openAuthModal, refreshMe } = useAuth();
   const initialCachedDir = readCache<RunnerDirectoryPage>('runners:dir:default', 1000 * 60 * 60 * 12, true);

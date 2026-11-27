@@ -20,7 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { LoadingNotice } from '../components/LoadingNotice';
@@ -28,6 +28,7 @@ import { StoryShareModal } from '../components/StoryShareModal';
 import { useAuth } from '../context/AuthContext';
 import type { RunnerPb, RunnerProfile, StravaStatus } from '../types/api';
 import { readCache, writeCache } from '../utils/apiCache';
+import { usePageMeta } from '../utils/seo';
 import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PRESET_DISTANCES = [
@@ -72,6 +73,30 @@ export function RunnerProfilePage() {
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showStravaGuide, setShowStravaGuide] = useState(false);
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
+
+  const runnerJsonLd = useMemo(() => {
+    if (!profile || profile.hidden) return null;
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'Person',
+      name: profile.displayName,
+      affiliation: profile.club ? { '@type': 'SportsTeam', name: profile.club } : undefined,
+      homeLocation: profile.city ? { '@type': 'Place', name: profile.city } : undefined,
+    };
+  }, [profile]);
+
+  usePageMeta({
+    title:
+      profile && !profile.hidden
+        ? `${profile.displayName} — Race Results & Best Times | RunHub`
+        : 'Runner Profile | RunHub Bulgaria',
+    description:
+      profile && !profile.hidden
+        ? `Official Bulgarian race results, best recorded times, and 3-year race history for ${profile.displayName}${profile.club ? ` (${profile.club})` : ''} on RunHub.`
+        : 'Official Bulgarian athlete running profile and race history on RunHub.',
+    canonicalPath: `/runners/${slug}`,
+    jsonLd: runnerJsonLd,
+  });
 
   const loadAll = async (preserveError = false) => {
     const cacheKey = `runner:${slug}:${user?.id ?? 'anon'}`;

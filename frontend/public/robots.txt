@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /timing
+
+Sitemap: https://runscore-bg.vercel.app/sitemap.xml

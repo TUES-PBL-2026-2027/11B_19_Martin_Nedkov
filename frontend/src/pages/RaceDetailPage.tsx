@@ -14,7 +14,7 @@ import {
   Share2,
   Trophy,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { LoadingNotice } from '../components/LoadingNotice';
@@ -23,6 +23,7 @@ import { StoryShareModal } from '../components/StoryShareModal';
 import { useAuth } from '../context/AuthContext';
 import type { LeaderboardEntry, LiveStanding, RaceDetail } from '../types/api';
 import { readCache, writeCache } from '../utils/apiCache';
+import { usePageMeta } from '../utils/seo';
 import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PAGE_SIZE = 50;
@@ -56,6 +57,38 @@ export function RaceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
+
+  const raceJsonLd = useMemo(() => {
+    if (!race) return null;
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'SportsEvent',
+      name: race.name,
+      startDate: race.startDate,
+      eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+      location: {
+        '@type': 'Place',
+        name: race.city,
+        address: {
+          '@type': 'PostalAddress',
+          addressLocality: race.city,
+          addressCountry: 'BG',
+        },
+      },
+      organizer: race.organizerName
+        ? { '@type': 'Organization', name: race.organizerName }
+        : undefined,
+    };
+  }, [race]);
+
+  usePageMeta({
+    title: race ? `${race.name} — Results & Leaderboard | RunHub` : 'Race Results | RunHub Bulgaria',
+    description: race
+      ? `Official results, distances (${race.distances.map((d) => d.label).join(', ')}), and leaderboard for ${race.name} in ${race.city}, Bulgaria.`
+      : 'Official Bulgarian running race results and live standings on RunHub.',
+    canonicalPath: `/races/${slug}`,
+    jsonLd: raceJsonLd,
+  });
 
   useEffect(() => {
     let active = true;
