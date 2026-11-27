@@ -97,19 +97,26 @@ public class RaceTrackingDiscoverySource implements RaceDiscoverySource {
 
         List<EventStub> stubs = parseIndexHtml(indexHtml, minYear, limit * 2);
         List<DiscoveredRace> discovered = new ArrayList<>();
+        int batchSize = 8;
 
-        for (EventStub stub : stubs) {
-            if (discovered.size() >= limit) break;
-            try {
-                String eventBaseUrl = INDEX_URL + stub.folder();
-                String eventHtml = fetchHtml(eventBaseUrl);
-                if (eventHtml == null) continue;
-                DiscoveredRace race = parseEventOverview(stub.folder(), stub.title(), stub.year(), eventHtml);
-                if (race != null) {
-                    discovered.add(race);
+        for (int i = 0; i < stubs.size() && discovered.size() < limit; i += batchSize) {
+            int end = Math.min(i + batchSize, stubs.size());
+            List<EventStub> slice = stubs.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(s -> fetchHtmlAsync(INDEX_URL + s.folder()))
+                    .toList();
+            for (int j = 0; j < slice.size() && discovered.size() < limit; j++) {
+                EventStub stub = slice.get(j);
+                try {
+                    String eventHtml = futures.get(j).join();
+                    if (eventHtml == null) continue;
+                    DiscoveredRace race = parseEventOverview(stub.folder(), stub.title(), stub.year(), eventHtml);
+                    if (race != null) {
+                        discovered.add(race);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Failed parsing Race-Tracking event {}: {}", stub.folder(), ex.getMessage());
                 }
-            } catch (Exception ex) {
-                log.warn("Failed parsing Race-Tracking event {}: {}", stub.folder(), ex.getMessage());
             }
         }
         return discovered;
@@ -341,6 +348,17 @@ public class RaceTrackingDiscoverySource implements RaceDiscoverySource {
             log.warn("Failed fetching Race-Tracking {}: {}", url, ex.getMessage());
             return null;
         }
+    }
+
+    private java.util.concurrent.CompletableFuture<String> fetchHtmlAsync(String url) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(14))
+                .header("User-Agent", "RunHub-Discovery/1.0")
+                .GET()
+                .build();
+        return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> (resp.statusCode() >= 200 && resp.statusCode() < 300) ? resp.body() : null)
+                .exceptionally(ex -> null);
     }
 
     public record EventStub(String folder, String title, int year) {

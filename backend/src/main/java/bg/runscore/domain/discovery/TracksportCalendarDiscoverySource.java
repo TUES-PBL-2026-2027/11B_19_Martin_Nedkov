@@ -149,24 +149,62 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
         int monthsBack = Math.min(Math.max(yearsBack, 1), 5) * 12;
         int limit = Math.min(Math.max(yearsBack * 90, maxEvents * 7), 320);
-        Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
+        Map<String, DiscoveredRace> candidates = new LinkedHashMap<>();
         YearMonth current = YearMonth.now();
 
-        for (int offset = -1; offset >= -monthsBack && bySlug.size() < limit; offset--) {
+        List<String> monthUrls = new ArrayList<>();
+        for (int offset = 0; offset >= -monthsBack; offset--) {
             YearMonth ym = current.plusMonths(offset);
-            String url = "https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue();
-            String html = fetchHtml(url);
-            if (html == null) continue;
+            monthUrls.add("https://tracksport.live/events/" + ym.getYear() + "/" + ym.getMonthValue());
+        }
 
-            for (DiscoveredRace race : parseCalendarPage(html)) {
-                if (race.status() == RaceStatus.COMPLETED && race.websiteUrl().contains("/r/")) {
-                    DiscoveredRace withRoutes = enrichWithResultRoutes(race);
-                    bySlug.putIfAbsent(withRoutes.slug(), withRoutes);
+        int batchSize = 8;
+        for (int i = 0; i < monthUrls.size() && candidates.size() < limit; i += batchSize) {
+            int end = Math.min(i + batchSize, monthUrls.size());
+            List<String> slice = monthUrls.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(this::fetchHtmlAsync)
+                    .toList();
+            for (int j = 0; j < slice.size() && candidates.size() < limit; j++) {
+                String html = futures.get(j).join();
+                if (html == null) continue;
+                for (DiscoveredRace race : parseCalendarPage(html)) {
+                    if (race.status() == RaceStatus.COMPLETED && race.websiteUrl().contains("/r/")) {
+                        candidates.putIfAbsent(race.slug(), race);
+                    }
+                    if (candidates.size() >= limit) break;
                 }
-                if (bySlug.size() >= limit) break;
             }
         }
-        return new ArrayList<>(bySlug.values());
+
+        List<DiscoveredRace> candidateList = new ArrayList<>(candidates.values());
+        List<DiscoveredRace> enriched = new ArrayList<>(candidateList.size());
+        for (int i = 0; i < candidateList.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, candidateList.size());
+            List<DiscoveredRace> slice = candidateList.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(r -> fetchHtmlAsync(r.websiteUrl()))
+                    .toList();
+            for (int j = 0; j < slice.size(); j++) {
+                DiscoveredRace race = slice.get(j);
+                String eventResultsHtml = futures.get(j).join();
+                if (eventResultsHtml == null) {
+                    enriched.add(race);
+                    continue;
+                }
+                List<DiscoveredRace.DiscoveredDistance> parsed = parseResultRoutesHtml(race, eventResultsHtml);
+                if (parsed.isEmpty()) {
+                    enriched.add(race);
+                } else {
+                    enriched.add(new DiscoveredRace(
+                            race.slug(), race.name(), race.city(), race.region(), race.startDate(),
+                            race.surface(), RaceStatus.COMPLETED, race.organizerName(),
+                            race.websiteUrl(), race.registrationUrl(), race.timingSourceUrl(), parsed
+                    ));
+                }
+            }
+        }
+        return enriched;
     }
 
     public List<DiscoveredRace> parseCalendarPage(String html) {
@@ -543,5 +581,16 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
             log.warn("Failed fetching Tracksport calendar {}: {}", url, ex.getMessage());
             return null;
         }
+    }
+
+    private java.util.concurrent.CompletableFuture<String> fetchHtmlAsync(String url) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(12))
+                .header("User-Agent", "RunScoreBG-Discovery/1.0")
+                .GET()
+                .build();
+        return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> (resp.statusCode() >= 200 && resp.statusCode() < 300) ? resp.body() : null)
+                .exceptionally(ex -> null);
     }
 }

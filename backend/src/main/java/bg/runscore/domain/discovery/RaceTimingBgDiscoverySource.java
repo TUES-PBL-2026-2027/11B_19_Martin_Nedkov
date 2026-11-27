@@ -110,28 +110,50 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
             extractEventUrls(resultsHtml, urls, limit * 2);
         }
 
+        List<String> urlList = new ArrayList<>(urls);
         List<DiscoveredRace> races = new ArrayList<>();
-        for (String eventUrl : urls) {
-            if (races.size() >= limit) break;
-            try {
-                String html = fetch(eventUrl);
-                if (html == null) continue;
-                DiscoveredRace parsed = parseEventPage(eventUrl, html);
-                if (parsed == null) continue;
-                if (parsed.startDate().getYear() < minYear) continue;
-                races.add(parsed);
-            } catch (Exception ex) {
-                log.warn("Failed parsing RaceTimingBG event {}: {}", eventUrl, ex.getMessage());
+        int consecutiveTooOld = 0;
+        int batchSize = 8;
+
+        for (int i = 0; i < urlList.size() && races.size() < limit && consecutiveTooOld < 12; i += batchSize) {
+            int end = Math.min(i + batchSize, urlList.size());
+            List<String> slice = urlList.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(this::fetchAsync)
+                    .toList();
+
+            for (int j = 0; j < slice.size() && races.size() < limit; j++) {
+                String eventUrl = slice.get(j);
+                try {
+                    String html = futures.get(j).join();
+                    if (html == null) continue;
+                    DiscoveredRace parsed = parseEventPage(eventUrl, html, true, minYear);
+                    if (parsed == null) {
+                        OffsetDateTime dt = extractDate(cleanTitle(extractFirst(html, TITLE_PATTERN)), eventUrl);
+                        if (dt != null && dt.getYear() < minYear) {
+                            consecutiveTooOld++;
+                        }
+                        continue;
+                    }
+                    consecutiveTooOld = 0;
+                    races.add(parsed);
+                } catch (Exception ex) {
+                    log.warn("Failed parsing RaceTimingBG event {}: {}", eventUrl, ex.getMessage());
+                }
             }
         }
         return races;
     }
 
     public DiscoveredRace parseEventPage(String eventUrl, String html) {
-        return parseEventPage(eventUrl, html, true);
+        return parseEventPage(eventUrl, html, true, 0);
     }
 
     public DiscoveredRace parseEventPage(String eventUrl, String html, boolean fetchContests) {
+        return parseEventPage(eventUrl, html, fetchContests, 0);
+    }
+
+    public DiscoveredRace parseEventPage(String eventUrl, String html, boolean fetchContests, int minYear) {
         String rawTitle = extractFirst(html, TITLE_PATTERN);
         String cleanedTitle = cleanTitle(rawTitle);
         if (cleanedTitle.isBlank() || ResultSanityValidator.hasNonRunningSportKeyword(cleanedTitle)) {
@@ -139,7 +161,7 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         }
 
         OffsetDateTime startDate = extractDate(cleanedTitle, eventUrl);
-        if (startDate == null) {
+        if (startDate == null || (minYear > 0 && startDate.getYear() < minYear)) {
             return null;
         }
 
@@ -524,5 +546,16 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
             log.warn("Failed fetching {}: {}", url, ex.getMessage());
             return null;
         }
+    }
+
+    private java.util.concurrent.CompletableFuture<String> fetchAsync(String url) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(12))
+                .header("User-Agent", "RunHub-Discovery/1.0")
+                .GET()
+                .build();
+        return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> (resp.statusCode() >= 200 && resp.statusCode() < 300) ? resp.body() : null)
+                .exceptionally(ex -> null);
     }
 }
