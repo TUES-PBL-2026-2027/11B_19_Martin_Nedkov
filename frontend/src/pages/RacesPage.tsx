@@ -567,11 +567,6 @@ function RaceGroup({
                       {displayTitle}
                     </span>
                     {race.status === 'live' && <StatusBadge status="live" />}
-                    {race.editionsCount > 1 && (
-                      <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2 py-0.5 font-mono-time text-[10px] font-bold text-[#FC4C02] ring-1 ring-orange-200">
-                        {race.editionsCount} editions
-                      </span>
-                    )}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500">
                     <span className="inline-flex items-center gap-1">

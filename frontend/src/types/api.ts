@@ -302,3 +302,25 @@ export interface BackfillStatus {
   sourceSummaries: string[];
   errorMessage: string | null;
 }
+
+export interface AuditIssue {
+  category: 'fast_pace' | 'slow_pace' | 'mixed_spread' | 'empty_completed' | 'duplicate_edition';
+  severity: 'high' | 'medium' | 'low';
+  raceSlug: string;
+  raceName: string;
+  distanceLabel: string;
+  surface: string;
+  finishersCount: number;
+  detail: string;
+}
+
+export interface DataQualityAudit {
+  generatedAt: string;
+  totalIssues: number;
+  fastPaceCount: number;
+  slowPaceCount: number;
+  mixedSpreadCount: number;
+  emptyCompletedCount: number;
+  duplicateEditionCount: number;
+  issues: AuditIssue[];
+}

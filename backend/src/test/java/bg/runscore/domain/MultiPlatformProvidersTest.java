@@ -41,6 +41,15 @@ class MultiPlatformProvidersTest {
                     <div class="results-td">Финал (24 km)</div>
                     <div class="results-td"><span itemprop="additionalProperty"><meta itemprop="name" content="OfficialTime"><b itemprop="value">01:55:10</b></span></div>
                   </div>
+                  <div class="results-tr dnf has-finished pointer" itemprop="competitor" itemscope itemtype="https://schema.org/Person">
+                    <div class="results-td text-center"><strong><span itemprop="value">DNF</span></strong></div>
+                    <div class="results-td text-center"><span itemprop="additionalProperty"><meta itemprop="name" content="BibNumber"><span itemprop="value">999</span></span></div>
+                    <div class="results-td name"><strong itemprop="name">Петър Незавършил</strong></div>
+                    <div class="results-td">Test Club</div>
+                    <div class="results-td">Мъже</div>
+                    <div class="results-td">CP2 (12 km)</div>
+                    <div class="results-td"><span itemprop="additionalProperty"><meta itemprop="name" content="OfficialTime"><b itemprop="value">00:52:00</b></span></div>
+                  </div>
                 </div>
                 """;
 

@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -51,6 +52,7 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
     private static final Pattern TIME_CLOCK_PATTERN = Pattern.compile("(\\d{1,2}:\\d{2}(?::\\d{2})?)");
     private static final Pattern PURE_INT_PATTERN = Pattern.compile("^(\\d{1,4})$");
     private static final Pattern DECIMAL_KM_PATTERN = Pattern.compile("^(\\d{1,3}[.,]\\d{1,3})(?:\\s*(?:km|км))?$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern NON_FINISHER_CLASS_PATTERN = Pattern.compile(".*\\b(dnf|dns|dsq|disq|nc|ot)\\b.*");
 
     private final HttpClient httpClient;
 
@@ -134,6 +136,13 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
         for (int i = 1; i < blocks.length; i++) {
             String block = blocks[i];
             if (!block.contains("itemprop=\"competitor\"")) {
+                continue;
+            }
+            // Tracksport puts `dnf` / `dns` / `dsq` on the results-tr class attribute while still
+            // populating OfficialTime with the runner's last intermediate checkpoint split!
+            int firstQuote = block.indexOf('"');
+            String rowClasses = firstQuote > 0 ? block.substring(0, firstQuote).toLowerCase(Locale.ROOT) : "";
+            if (NON_FINISHER_CLASS_PATTERN.matcher(rowClasses).matches()) {
                 continue;
             }
 

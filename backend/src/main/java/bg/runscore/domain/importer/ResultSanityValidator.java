@@ -27,6 +27,7 @@ public final class ResultSanityValidator {
             "relay", "щафета", "shhafeta", "business run", "бизнес рън",
             "swim", "плув",
             "уличен фитнес", "street fitness", "фитнес", "fitness",
+            "спортно ходене", "race walk", "racewalk",
             "canicross", "каникрос", "dog", "поход", "hike"
     );
 

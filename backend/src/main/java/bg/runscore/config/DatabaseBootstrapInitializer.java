@@ -206,12 +206,24 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                         HAVING COUNT(res.id) = 0
                     ) t
                     """);
+            long emptyCompletedTs = queryCount(stmt, """
+                    SELECT COUNT(*) FROM (
+                        SELECT r.id
+                        FROM races r
+                        JOIN race_distances rd ON rd.race_id = r.id
+                        JOIN sync_sources ss ON ss.race_distance_id = rd.id
+                        LEFT JOIN results res ON res.race_distance_id = rd.id
+                        WHERE r.slug LIKE 'ts%' AND r.status = 'completed'
+                        GROUP BY r.id
+                        HAVING COUNT(res.id) = 0
+                    ) t
+                    """);
 
             if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L
                     || raceTrackingCount == 0L || sporthiveCount == 0L
-                    || timedUltraCount == 0L || emptyCompletedRtbg > 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={})...",
-                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg);
+                    || timedUltraCount == 0L || emptyCompletedRtbg > 0L || emptyCompletedTs > 0L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={}, emptyTs={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg, emptyCompletedTs);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);

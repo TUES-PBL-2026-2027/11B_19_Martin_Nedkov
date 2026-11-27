@@ -346,6 +346,7 @@ public class PostgresRaceRepository implements RaceRepository {
         );
 
         // Guard against duplicate races when a title cleanup changes the slug for the same timing_source_url
+        // or when two discovery sources (e.g. Kalendar Byagane + Tracksport) report the same series on the same date.
         String targetSlug = discovered.slug();
         if (discovered.timingSourceUrl() != null && !discovered.timingSourceUrl().isBlank()) {
             Optional<String> existingSlug = jdbcClient.sql("""
@@ -359,6 +360,40 @@ public class PostgresRaceRepository implements RaceRepository {
                     .optional();
             if (existingSlug.isPresent()) {
                 targetSlug = existingSlug.get();
+            }
+        }
+        if (targetSlug.equals(discovered.slug()) && seriesId != null) {
+            Optional<String> sameDayEditionSlug = jdbcClient.sql("""
+                            SELECT slug FROM races
+                            WHERE series_id = :seriesId
+                              AND ABS(EXTRACT(EPOCH FROM (start_date - :startDate))) <= 172800
+                            ORDER BY CASE WHEN slug LIKE 'kb%' THEN 1 ELSE 0 END ASC, updated_at DESC
+                            LIMIT 1
+                            """)
+                    .param("seriesId", seriesId)
+                    .param("startDate", discovered.startDate())
+                    .query(String.class)
+                    .optional();
+            if (sameDayEditionSlug.isPresent()) {
+                String existing = sameDayEditionSlug.get();
+                // If a real timing provider already created this edition, never let passive kb* calendar stub overwrite it
+                if (discovered.slug().startsWith("kb") && !existing.startsWith("kb")) {
+                    Map<String, UUID> existingDists = new LinkedHashMap<>();
+                    jdbcClient.sql("""
+                                    SELECT rd.label, rd.id
+                                    FROM race_distances rd
+                                    JOIN races r ON r.id = rd.race_id
+                                    WHERE r.slug = :slug
+                                    """)
+                            .param("slug", existing)
+                            .query((rs, rowNum) -> {
+                                existingDists.put(rs.getString("label"), rs.getObject("id", UUID.class));
+                                return null;
+                            })
+                            .list();
+                    return existingDists;
+                }
+                targetSlug = existing;
             }
         }
 

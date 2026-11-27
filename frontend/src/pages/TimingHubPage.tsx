@@ -1,6 +1,8 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Loader2,
   Lock,
   Play,
@@ -19,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import type {
   BackfillStatus,
   ClaimRequest,
+  DataQualityAudit,
   ImportCsvResponse,
   LiveStanding,
   RaceDetail,
@@ -44,10 +47,13 @@ export function TimingHubPage() {
   const [races, setRaces] = useState<RaceSummary[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(searchParams.get('race') ?? '');
   const [raceDetail, setRaceDetail] = useState<RaceDetail | null>(null);
-  const [tab, setTab] = useState<'auto' | 'live' | 'csv' | 'claims'>('auto');
+  const [tab, setTab] = useState<'auto' | 'live' | 'csv' | 'claims' | 'audit'>('auto');
   const [claimRequests, setClaimRequests] = useState<ClaimRequest[]>([]);
   const [claimStatusFilter, setClaimStatusFilter] = useState<'pending' | 'all'>('pending');
   const [claimFeedback, setClaimFeedback] = useState<string | null>(null);
+  const [auditReport, setAuditReport] = useState<DataQualityAudit | null>(null);
+  const [auditFilter, setAuditFilter] = useState<string>('all');
+  const [auditLoading, setAuditLoading] = useState(false);
 
   const [providers, setProviders] = useState<SyncProvider[]>([]);
   const [syncSources, setSyncSources] = useState<SyncSource[]>([]);
@@ -98,6 +104,18 @@ export function TimingHubPage() {
       .then(setClaimRequests)
       .catch(() => {});
   }, [canManageRaces, claimStatusFilter]);
+
+  const handleRunAudit = async () => {
+    setAuditLoading(true);
+    setError(null);
+    try {
+      setAuditReport(await api.getDataQualityAudit());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Data quality audit failed');
+    } finally {
+      setAuditLoading(false);
+    }
+  };
 
   const handleReviewClaim = async (claimId: string, approve: boolean) => {
     setBusy(true);
@@ -434,6 +452,20 @@ export function TimingHubPage() {
                 {claimRequests.filter((c) => c.status === 'pending').length}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('audit');
+              if (!auditReport && !auditLoading) {
+                void handleRunAudit();
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              tab === 'audit' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 text-[#FC4C02]" /> Data Audit
           </button>
         </div>
 
@@ -1106,6 +1138,109 @@ export function TimingHubPage() {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'audit' && (
+        <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-extrabold text-neutral-900">Data Quality Audit</h2>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                Scans every race in PostgreSQL for impossible paces, mixed distances / DNF splits, duplicate same-day editions, and empty completed races.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={auditLoading}
+              onClick={() => void handleRunAudit()}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {auditLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FC4C02]" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-[#FC4C02]" />
+              )}
+              {auditLoading ? 'Scanning...' : 'Run Audit'}
+            </button>
+          </div>
+
+          {auditReport && (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: 'all', label: `All (${auditReport.totalIssues})` },
+                  { key: 'fast_pace', label: `Fast Pace (${auditReport.fastPaceCount})` },
+                  { key: 'mixed_spread', label: `Mixed / DNF (${auditReport.mixedSpreadCount})` },
+                  { key: 'duplicate_edition', label: `Duplicates (${auditReport.duplicateEditionCount})` },
+                  { key: 'slow_pace', label: `Slow Pace (${auditReport.slowPaceCount})` },
+                  { key: 'empty_completed', label: `Empty (${auditReport.emptyCompletedCount})` },
+                ].map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setAuditFilter(pill.key)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      auditFilter === pill.key
+                        ? 'bg-neutral-900 text-white'
+                        : 'bg-neutral-100 text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="divide-y divide-neutral-100 overflow-hidden rounded-xl border border-neutral-200">
+                {auditReport.issues.filter((i) => auditFilter === 'all' || i.category === auditFilter).length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" /> No anomalies flagged in this category!
+                  </div>
+                ) : (
+                  auditReport.issues
+                    .filter((i) => auditFilter === 'all' || i.category === auditFilter)
+                    .map((issue, idx) => (
+                      <div
+                        key={`${issue.raceSlug}-${issue.distanceLabel}-${issue.category}-${idx}`}
+                        className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                issue.severity === 'high'
+                                  ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                                  : issue.severity === 'medium'
+                                    ? 'bg-amber-50 text-[#B45309] ring-1 ring-amber-200'
+                                    : 'bg-neutral-100 text-neutral-600'
+                              }`}
+                            >
+                              {issue.category.replace('_', ' ')}
+                            </span>
+                            <Link
+                              to={`/races/${issue.raceSlug}`}
+                              className="inline-flex items-center gap-1 text-sm font-bold text-neutral-900 hover:text-[#FC4C02]"
+                            >
+                              {issue.raceName}
+                              <ExternalLink className="h-3 w-3 text-neutral-400" />
+                            </Link>
+                            {issue.distanceLabel !== '—' && (
+                              <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono-time text-[11px] font-semibold text-neutral-700">
+                                {issue.distanceLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 font-mono-time text-xs text-neutral-600">
+                            {issue.detail}
+                            {issue.finishersCount > 0 ? ` · ${issue.finishersCount} finishers` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

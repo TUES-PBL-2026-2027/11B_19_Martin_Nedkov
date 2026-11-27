@@ -3,11 +3,13 @@ package bg.runscore.controller;
 import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.dto.BackfillStatusDto;
 import bg.runscore.dto.CreateSyncSourceRequest;
+import bg.runscore.dto.DataQualityAuditDto;
 import bg.runscore.dto.DiscoveryResponseDto;
 import bg.runscore.dto.SyncProviderDto;
 import bg.runscore.dto.SyncRunDto;
 import bg.runscore.dto.SyncSourceDto;
 import bg.runscore.dto.ToggleSyncRequest;
+import bg.runscore.service.DataQualityAuditService;
 import bg.runscore.service.RaceDiscoveryService;
 import bg.runscore.service.SyncOrchestratorService;
 import jakarta.validation.Valid;
@@ -32,16 +34,27 @@ public class SyncController {
 
     private final SyncOrchestratorService syncOrchestratorService;
     private final RaceDiscoveryService raceDiscoveryService;
+    private final DataQualityAuditService dataQualityAuditService;
     private final JwtTokenService jwtTokenService;
 
     public SyncController(
             SyncOrchestratorService syncOrchestratorService,
             RaceDiscoveryService raceDiscoveryService,
+            DataQualityAuditService dataQualityAuditService,
             JwtTokenService jwtTokenService
     ) {
         this.syncOrchestratorService = syncOrchestratorService;
         this.raceDiscoveryService = raceDiscoveryService;
+        this.dataQualityAuditService = dataQualityAuditService;
         this.jwtTokenService = jwtTokenService;
+    }
+
+    @GetMapping("/audit")
+    public DataQualityAuditDto runDataQualityAudit(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return dataQualityAuditService.runAudit();
     }
 
     @PostMapping("/discover")

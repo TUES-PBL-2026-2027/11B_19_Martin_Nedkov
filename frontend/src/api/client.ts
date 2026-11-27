@@ -5,6 +5,7 @@ import type {
   BackfillStatus,
   ClaimRequest,
   CreateRacePayload,
+  DataQualityAudit,
   DiscoveryResponse,
   ImportCsvResponse,
   LeaderboardEntry,
@@ -476,5 +477,9 @@ export const api = {
 
   getBackfillStatus(): Promise<BackfillStatus> {
     return request<BackfillStatus>('/api/sync/backfill/status');
+  },
+
+  getDataQualityAudit(): Promise<DataQualityAudit> {
+    return request<DataQualityAudit>('/api/sync/audit');
   },
 };
