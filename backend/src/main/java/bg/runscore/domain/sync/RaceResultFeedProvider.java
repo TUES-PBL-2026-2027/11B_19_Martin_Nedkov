@@ -796,7 +796,19 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 .header("Accept", "application/json, text/plain, */*")
                 .GET()
                 .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        java.util.concurrent.CompletableFuture<HttpResponse<String>> future =
+                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response;
+        try {
+            response = future.get(25, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException ex) {
+            future.cancel(true);
+            throw new IOException("Timed out reading response from " + uri.getHost(), ex);
+        } catch (java.util.concurrent.ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof IOException io) throw io;
+            throw new IOException("HTTP request failed for " + uri.getHost() + ": " + (cause != null ? cause.getMessage() : ex.getMessage()), cause);
+        }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IllegalStateException("my.raceresult.com returned HTTP " + response.statusCode());
         }
