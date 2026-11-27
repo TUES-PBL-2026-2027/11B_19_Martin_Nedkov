@@ -148,7 +148,7 @@ public class TracksportCalendarDiscoverySource implements RaceDiscoverySource {
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
         int monthsBack = Math.min(Math.max(yearsBack, 1), 5) * 12;
-        int limit = Math.min(Math.max(yearsBack * 80, maxEvents * 6), 240);
+        int limit = Math.min(Math.max(yearsBack * 90, maxEvents * 7), 320);
         Map<String, DiscoveredRace> bySlug = new LinkedHashMap<>();
         YearMonth current = YearMonth.now();
 

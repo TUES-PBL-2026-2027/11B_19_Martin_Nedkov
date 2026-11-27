@@ -141,10 +141,10 @@ export function TimingHubPage() {
     setError(null);
     setSyncFeedback(null);
     try {
-      const status = await api.backfillHistoricalArchive(3, 30, true);
+      const status = await api.backfillHistoricalArchive(4, 40, true);
       setBackfillStatus(status);
       setSyncFeedback(
-        '3-year archive backfill started in the background. You can watch live progress below or navigate freely.'
+        'Multi-year archive backfill (2022–2026) started in the background. You can watch live progress below or navigate freely.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Archive backfill failed');

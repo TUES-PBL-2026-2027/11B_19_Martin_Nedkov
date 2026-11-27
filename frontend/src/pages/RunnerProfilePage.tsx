@@ -578,7 +578,7 @@ export function RunnerProfilePage() {
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-base font-extrabold text-neutral-900">
           <Trophy className="h-5 w-5 text-[#FC4C02]" />
-          Races — Last 3 Years ({profile.raceHistory.length})
+          Race History ({profile.raceHistory.length})
         </h2>
         <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           {/* Mobile History Cards */}

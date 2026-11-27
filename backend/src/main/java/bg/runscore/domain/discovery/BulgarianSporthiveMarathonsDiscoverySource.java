@@ -49,7 +49,7 @@ public class BulgarianSporthiveMarathonsDiscoverySource implements RaceDiscovery
     private static final String SPORTHIVE_RACE_API = "https://eventresults-api.speedhive.com/sporthive/races/";
 
     private static final Pattern SPORTHIVE_EVENT_ID = Pattern.compile(
-            "sporthive\\.com/events/(?:s/)?([A-Za-z0-9\\-]{8,40})",
+            "sporthive\\.com/events/(?:s/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\\d{15,22})",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -69,7 +69,9 @@ public class BulgarianSporthiveMarathonsDiscoverySource implements RaceDiscovery
                     List.of(
                             "e73bc2fb-4882-4e0c-83c4-5eead295bae5", // 2026
                             "7326671902941423616",                  // 2025
-                            "7194628480650427392"                   // 2024
+                            "7194628480650427392",                  // 2024
+                            "7063159394673229824",                  // 2023
+                            "6926838184953278464"                   // 2022
                     )
             ),
             new MarathonPortal(
@@ -79,7 +81,9 @@ public class BulgarianSporthiveMarathonsDiscoverySource implements RaceDiscovery
                     List.of(
                             "4ec946ec-83e4-4dc0-9874-78a53245095b", // 2026
                             "7311080089314131968",                  // 2025
-                            "7178463671387753472"                   // 2024
+                            "7178463671387753472",                  // 2024
+                            "7050422261192425984",                  // 2023
+                            "6915225538475557376"                   // 2022
                     )
             ),
             new MarathonPortal(
@@ -178,7 +182,7 @@ public class BulgarianSporthiveMarathonsDiscoverySource implements RaceDiscovery
             int minYear
     ) throws IOException {
         JsonNode eventNode = objectMapper.readTree(eventJson);
-        String eventName = eventNode.path("eventName").asText("").trim();
+        String eventName = eventNode.path("eventName").asText("").replace('_', ' ').replaceAll("\\s+", " ").trim();
         if (eventName.isBlank() || ResultSanityValidator.hasNonRunningSportKeyword(eventName)) {
             return null;
         }

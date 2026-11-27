@@ -681,7 +681,6 @@ public class PostgresRunnerRepository implements RunnerRepository {
                             JOIN races ra ON ra.id = rd.race_id
                             JOIN runners run ON run.id = res.runner_id
                             WHERE res.runner_id = :runnerId
-                              AND ra.start_date >= NOW() - INTERVAL '3 years'
                         )
                         SELECT mr.result_id,
                                mr.race_slug,
