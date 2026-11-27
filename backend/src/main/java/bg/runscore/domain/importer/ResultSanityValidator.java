@@ -28,6 +28,7 @@ public final class ResultSanityValidator {
             "swim", "плув",
             "уличен фитнес", "street fitness", "фитнес", "fitness",
             "спортно ходене", "race walk", "racewalk",
+            "спици и бодли", "спици", "чудобой", "три екстрийм", "ride or run",
             "canicross", "каникрос", "dog", "поход", "hike"
     );
 
