@@ -33,8 +33,8 @@ import java.util.regex.Pattern;
 public class SporthiveFeedProvider implements TimingFeedProvider {
 
     private static final String API_BASE = "https://eventresults-api.speedhive.com/sporthive/races/";
-    private static final int PAGE_SIZE = 150;
-    private static final int MAX_PARTICIPANTS = 25_000;
+    private static final int MAX_PAGES = 400; // 400 * 10 = 4,000 finishers per distance
+    private static final int FETCH_BATCH_SIZE = 6;
 
     private static final Pattern RACE_ID_PATTERN = Pattern.compile("/races/([A-Za-z0-9\\-]+)");
     private static final Pattern FRACTIONAL_TIME_PATTERN = Pattern.compile("^(\\d{1,2}:\\d{2}:\\d{2})(?:\\.(\\d+))?$");
@@ -86,15 +86,38 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
         Set<String> seenBibs = new HashSet<>();
 
         try {
-            for (int offset = 0; offset < MAX_PARTICIPANTS; offset += PAGE_SIZE) {
-                URI pageUri = URI.create(API_BASE + raceId + "/participants?count=" + PAGE_SIZE + "&offset=" + offset);
-                String json = httpGet(pageUri);
-                List<ParsedResultRow> pageRows = parseParticipantsPage(json, seenRunners, seenBibs);
-                rows.addAll(pageRows);
+            URI firstUri = URI.create(API_BASE + raceId + "/participants?page=0");
+            String firstJson = httpGet(firstUri);
+            JsonNode firstRoot = objectMapper.readTree(firstJson);
+            rows.addAll(parseParticipantsNode(firstRoot, seenRunners, seenBibs));
 
-                JsonNode content = objectMapper.readTree(json).path("content");
-                if (!content.isArray() || content.size() < PAGE_SIZE) {
-                    break;
+            int totalPages = Math.min(Math.max(firstRoot.path("totalPages").asInt(1), 1), MAX_PAGES);
+            boolean isLast = firstRoot.path("last").asBoolean(totalPages <= 1);
+
+            if (!isLast && totalPages > 1) {
+                for (int startPage = 1; startPage < totalPages; startPage += FETCH_BATCH_SIZE) {
+                    int endPage = Math.min(startPage + FETCH_BATCH_SIZE, totalPages);
+                    List<java.util.concurrent.CompletableFuture<String>> batchFutures = new ArrayList<>(endPage - startPage);
+                    for (int p = startPage; p < endPage; p++) {
+                        URI pageUri = URI.create(API_BASE + raceId + "/participants?page=" + p);
+                        batchFutures.add(httpGetAsync(pageUri));
+                    }
+
+                    boolean reachedLast = false;
+                    for (java.util.concurrent.CompletableFuture<String> future : batchFutures) {
+                        String pageJson = future.join();
+                        if (pageJson == null || pageJson.isBlank()) {
+                            continue;
+                        }
+                        JsonNode root = objectMapper.readTree(pageJson);
+                        rows.addAll(parseParticipantsNode(root, seenRunners, seenBibs));
+                        if (root.path("last").asBoolean(false) || root.path("content").isEmpty()) {
+                            reachedLast = true;
+                        }
+                    }
+                    if (reachedLast) {
+                        break;
+                    }
                 }
             }
         } catch (InterruptedException ex) {
@@ -116,15 +139,14 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
     }
 
     public List<ParsedResultRow> parseParticipantsPage(String json) throws IOException {
-        return parseParticipantsPage(json, new HashSet<>(), new HashSet<>());
+        return parseParticipantsNode(objectMapper.readTree(json), new HashSet<>(), new HashSet<>());
     }
 
-    private List<ParsedResultRow> parseParticipantsPage(
-            String json,
+    private List<ParsedResultRow> parseParticipantsNode(
+            JsonNode root,
             Set<String> seenRunners,
             Set<String> seenBibs
-    ) throws IOException {
-        JsonNode root = objectMapper.readTree(json);
+    ) {
         JsonNode content = root.path("content");
         if (!content.isArray()) {
             return List.of();
@@ -208,16 +230,26 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
     }
 
     private String httpGet(URI uri) throws IOException, InterruptedException {
-        HttpRequest req = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(18))
-                .header("User-Agent", "RunHub-Sync/1.0 (+https://github.com/MNedkov09/runscore-bg)")
-                .header("Accept", "application/json")
-                .GET()
-                .build();
+        HttpRequest req = buildRequest(uri);
         HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
             throw new IllegalStateException("MYLAPS Sporthive API returned HTTP " + resp.statusCode());
         }
         return resp.body();
+    }
+
+    private java.util.concurrent.CompletableFuture<String> httpGetAsync(URI uri) {
+        return httpClient.sendAsync(buildRequest(uri), HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> (resp.statusCode() >= 200 && resp.statusCode() < 300) ? resp.body() : null)
+                .exceptionally(ex -> null);
+    }
+
+    private HttpRequest buildRequest(URI uri) {
+        return HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(18))
+                .header("User-Agent", "RunHub-Sync/1.0 (+https://github.com/MNedkov09/runscore-bg)")
+                .header("Accept", "application/json")
+                .GET()
+                .build();
     }
 }

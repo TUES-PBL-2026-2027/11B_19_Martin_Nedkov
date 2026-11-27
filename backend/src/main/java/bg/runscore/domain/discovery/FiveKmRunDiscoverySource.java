@@ -80,9 +80,9 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
 
     @Override
     public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
-        // Pull ~2-3 years of 5kmrun across Bulgaria (capped cleanly for free-tier DB headroom) + XLkmrun archive
+        // Pull ~1.5-2 years of 5kmrun across Bulgaria + XLkmrun archive (leaving plenty of Neon free-tier space for major marathons/trails)
         List<DiscoveredRace> discovered = new ArrayList<>();
-        int fiveKmLimit = Math.min(Math.max(yearsBack * 130, maxEvents * 8), 480);
+        int fiveKmLimit = Math.min(Math.max(yearsBack * 80, maxEvents * 6), 320);
         discovered.addAll(discoverFiveKmEvents(fiveKmLimit));
         discovered.addAll(discoverXlEvents(Math.min(Math.max(yearsBack * 20, maxEvents), 75)));
         return discovered;
@@ -102,12 +102,21 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
             urls.addAll(pageUrls);
         }
 
-        for (String url : urls) {
-            String html = fetchHtml(url);
-            if (html == null) continue;
-            DiscoveredRace race = parseFiveKmTitle(url, extractTitle(html));
-            if (race != null) {
-                results.add(race);
+        List<String> urlList = new ArrayList<>(urls);
+        int batchSize = 8;
+        for (int i = 0; i < urlList.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, urlList.size());
+            List<String> slice = urlList.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(this::fetchHtmlAsync)
+                    .toList();
+            for (int j = 0; j < slice.size(); j++) {
+                String html = futures.get(j).join();
+                if (html == null) continue;
+                DiscoveredRace race = parseFiveKmTitle(slice.get(j), extractTitle(html));
+                if (race != null) {
+                    results.add(race);
+                }
             }
         }
         return results;
@@ -122,36 +131,44 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
         // XLkmrun publishes separate URLs per distance (5km, 10km, 15km) for the same event.
         // Group them by (location + date) into one multi-distance TrailRace!
         Map<String, XlEventBuilder> grouped = new LinkedHashMap<>();
-        Set<String> urls = extractUniqueUrls(indexHtml, XL_LINK, limit);
+        List<String> urlList = new ArrayList<>(extractUniqueUrls(indexHtml, XL_LINK, limit));
+        int batchSize = 8;
+        for (int i = 0; i < urlList.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, urlList.size());
+            List<String> slice = urlList.subList(i, end);
+            List<java.util.concurrent.CompletableFuture<String>> futures = slice.stream()
+                    .map(this::fetchHtmlAsync)
+                    .toList();
+            for (int j = 0; j < slice.size(); j++) {
+                String url = slice.get(j);
+                String html = futures.get(j).join();
+                if (html == null) continue;
+                String title = extractTitle(html);
+                if (title.isBlank()) continue;
 
-        for (String url : urls) {
-            String html = fetchHtml(url);
-            if (html == null) continue;
-            String title = extractTitle(html);
-            if (title.isBlank()) continue;
+                // Example: "Резултати — XLkmrun — Бонсови Поляни – Люлин планина — 10 км — 22.11.2026 — 5kmrun"
+                String[] parts = title.split("\\s*—\\s*");
+                if (parts.length < 5) continue;
 
-            // Example: "Резултати — XLkmrun — Бонсови Поляни – Люлин планина — 10 км — 22.11.2026 — 5kmrun"
-            String[] parts = title.split("\\s*—\\s*");
-            if (parts.length < 5) continue;
+                String location = parts[2].trim();
+                BigDecimal km = parseDistanceKm(parts[3]);
+                OffsetDateTime startDate = parseBgDate(title);
+                if (km == null || startDate == null) continue;
 
-            String location = parts[2].trim();
-            BigDecimal km = parseDistanceKm(parts[3]);
-            OffsetDateTime startDate = parseBgDate(title);
-            if (km == null || startDate == null) continue;
-
-            String groupKey = BulgarianTransliterator.toSlug("xlkmrun-" + location + "-" + startDate.toLocalDate());
-            XlEventBuilder builder = grouped.computeIfAbsent(groupKey, k -> new XlEventBuilder(
-                    groupKey,
-                    "XLkmrun " + location,
-                    extractCity(location),
-                    startDate,
-                    url
-            ));
-            String distLabel = km.stripTrailingZeros().toPlainString() + " km";
-            int estimatedElev = (int) Math.round(km.doubleValue() * 32); // mountain/cross-country estimate
-            builder.distances.add(new DiscoveredRace.DiscoveredDistance(
-                    distLabel, km, estimatedElev, "5kmrun", url
-            ));
+                String groupKey = BulgarianTransliterator.toSlug("xlkmrun-" + location + "-" + startDate.toLocalDate());
+                XlEventBuilder builder = grouped.computeIfAbsent(groupKey, k -> new XlEventBuilder(
+                        groupKey,
+                        "XLkmrun " + location,
+                        extractCity(location),
+                        startDate,
+                        url
+                ));
+                String distLabel = km.stripTrailingZeros().toPlainString() + " km";
+                int estimatedElev = (int) Math.round(km.doubleValue() * 32); // mountain/cross-country estimate
+                builder.distances.add(new DiscoveredRace.DiscoveredDistance(
+                        distLabel, km, estimatedElev, "5kmrun", url
+                ));
+            }
         }
 
         return grouped.values().stream().map(XlEventBuilder::build).toList();
@@ -267,6 +284,17 @@ public class FiveKmRunDiscoverySource implements RaceDiscoverySource {
             log.warn("Failed fetching {}: {}", url, ex.getMessage());
             return null;
         }
+    }
+
+    private java.util.concurrent.CompletableFuture<String> fetchHtmlAsync(String url) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(12))
+                .header("User-Agent", "RunScoreBG-Discovery/1.0")
+                .GET()
+                .build();
+        return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> (resp.statusCode() >= 200 && resp.statusCode() < 300) ? resp.body() : null)
+                .exceptionally(ex -> null);
     }
 
     private static final class XlEventBuilder {
