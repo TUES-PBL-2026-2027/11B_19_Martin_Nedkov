@@ -23,9 +23,24 @@ import java.util.regex.Pattern;
  * timing exports) using Apache PDFBox at zero external/AI cost.
  */
 @Component
-public class PdfTimingImporter {
+public class PdfTimingImporter implements TimingImporter {
 
     private static final int MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB safety guard
+
+    @Override
+    public boolean supports(String format) {
+        return format != null && format.equalsIgnoreCase("pdf");
+    }
+
+    @Override
+    public List<ParsedResultRow> parse(String rawContent) {
+        return parseExtractedText(rawContent);
+    }
+
+    @Override
+    public List<ParsedResultRow> parseBytes(byte[] rawBytes) {
+        return parsePdfBytes(rawBytes);
+    }
 
     private static final Pattern TIME_TOKEN = Pattern.compile(
             "(?<![+\\-\\d:])(\\d{1,2}:\\d{2}(?::\\d{2})?(?:[.,]\\d{1,3})?)(?![\\d:])"

@@ -1,7 +1,6 @@
 package bg.runscore.service;
 
 import bg.runscore.domain.importer.ParsedResultRow;
-import bg.runscore.domain.importer.PdfTimingImporter;
 import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.importer.TimingImporter;
 import bg.runscore.domain.model.Checkpoint;
@@ -43,55 +42,59 @@ public class TimingService {
     private final RunnerRepository runnerRepository;
     private final ResultRepository resultRepository;
     private final List<TimingImporter> importers;
-    private final PdfTimingImporter pdfTimingImporter;
 
     public TimingService(
             RaceRepository raceRepository,
             RunnerRepository runnerRepository,
             ResultRepository resultRepository,
-            List<TimingImporter> importers,
-            PdfTimingImporter pdfTimingImporter
+            List<TimingImporter> importers
     ) {
         this.raceRepository = raceRepository;
         this.runnerRepository = runnerRepository;
         this.resultRepository = resultRepository;
         this.importers = importers;
-        this.pdfTimingImporter = pdfTimingImporter;
     }
 
     @Transactional
     public ImportCsvResponse importCsvResults(String raceSlug, ImportCsvRequest request) {
-        Race race = raceRepository.findBySlug(raceSlug)
-                .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + raceSlug));
-
-        RaceDistance distance = raceRepository.findDistanceById(request.raceDistanceId())
-                .filter(d -> d.getRaceId().equals(race.getId()))
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Distance not found for race " + raceSlug + ": " + request.raceDistanceId()
-                ));
-
-        TimingImporter importer = importers.stream()
-                .filter(i -> i.supports("csv"))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("No CSV TimingImporter registered"));
-
+        RaceDistance distance = resolveRaceDistance(raceSlug, request.raceDistanceId());
+        TimingImporter importer = resolveImporter("csv");
         List<ParsedResultRow> rows = importer.parse(request.csvContent());
         return importParsedRows(raceSlug, distance.getId(), rows);
     }
 
     @Transactional
     public ImportCsvResponse importPdfResults(String raceSlug, UUID raceDistanceId, byte[] pdfBytes) {
+        return importResultsByFormat(raceSlug, raceDistanceId, "pdf", pdfBytes);
+    }
+
+    /**
+     * Format-agnostic import entry point (Open/Closed Principle): dispatches to any registered
+     * {@link TimingImporter} supporting {@code format} without modifying {@link TimingService}.
+     */
+    @Transactional
+    public ImportCsvResponse importResultsByFormat(String raceSlug, UUID raceDistanceId, String format, byte[] rawBytes) {
+        RaceDistance distance = resolveRaceDistance(raceSlug, raceDistanceId);
+        TimingImporter importer = resolveImporter(format);
+        List<ParsedResultRow> rows = importer.parseBytes(rawBytes);
+        return importParsedRows(raceSlug, distance.getId(), rows);
+    }
+
+    private RaceDistance resolveRaceDistance(String raceSlug, UUID raceDistanceId) {
         Race race = raceRepository.findBySlug(raceSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + raceSlug));
-
-        RaceDistance distance = raceRepository.findDistanceById(raceDistanceId)
+        return raceRepository.findDistanceById(raceDistanceId)
                 .filter(d -> d.getRaceId().equals(race.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Distance not found for race " + raceSlug + ": " + raceDistanceId
                 ));
+    }
 
-        List<ParsedResultRow> rows = pdfTimingImporter.parsePdfBytes(pdfBytes);
-        return importParsedRows(raceSlug, distance.getId(), rows);
+    private TimingImporter resolveImporter(String format) {
+        return importers.stream()
+                .filter(i -> i.supports(format))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No TimingImporter registered for format: " + format));
     }
 
     @Transactional
