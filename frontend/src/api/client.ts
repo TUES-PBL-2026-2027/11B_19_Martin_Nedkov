@@ -70,7 +70,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 35000);
+    // Allow up to 55s on first cold-start attempt so Render wakes cleanly in one round-trip
+    const timeoutId = setTimeout(() => controller.abort(), attempt === 0 ? 55000 : 35000);
     try {
       const res = await fetch(`${API_BASE}${path}`, {
         ...init,
@@ -122,6 +123,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  warmup(): void {
+    fetch(`${API_BASE}/api/health`).catch(() => {});
+  },
+
   register(payload: { email: string; password: string; displayName: string }): Promise<AuthResponse> {
     return request<AuthResponse>('/api/auth/register', {
       method: 'POST',

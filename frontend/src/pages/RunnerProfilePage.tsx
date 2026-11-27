@@ -23,9 +23,11 @@ import {
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { LoadingNotice } from '../components/LoadingNotice';
 import { StoryShareModal } from '../components/StoryShareModal';
 import { useAuth } from '../context/AuthContext';
 import type { RunnerPb, RunnerProfile, StravaStatus } from '../types/api';
+import { readCache, writeCache } from '../utils/apiCache';
 import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PRESET_DISTANCES = [
@@ -72,7 +74,14 @@ export function RunnerProfilePage() {
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
   const loadAll = async (preserveError = false) => {
-    setLoading(true);
+    const cacheKey = `runner:${slug}:${user?.id ?? 'anon'}`;
+    const cached = readCache<RunnerProfile>(cacheKey, 1000 * 60 * 15);
+    if (cached) {
+      setProfile(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     if (!preserveError) {
       setError(null);
     }
@@ -82,9 +91,12 @@ export function RunnerProfilePage() {
         api.getStravaStatus().catch(() => ({ configured: false, authorizeUrlTemplate: null })),
       ]);
       setProfile(data);
+      writeCache(cacheKey, data);
       setStravaStatus(sStatus);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profile');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Failed to load profile');
+      }
     } finally {
       setLoading(false);
     }
@@ -187,7 +199,28 @@ export function RunnerProfilePage() {
   };
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-2xl border border-neutral-200 bg-white" />;
+    return (
+      <div className="space-y-4">
+        <LoadingNotice
+          title="Loading runner profile..."
+          subtitle="Fetching recorded times and 3-year race history."
+        />
+        <div className="animate-pulse space-y-4 rounded-2xl border border-neutral-200 bg-white p-6">
+          <div className="flex items-center gap-4">
+            <div className="h-14 w-14 rounded-2xl bg-neutral-100" />
+            <div className="space-y-2">
+              <div className="h-6 w-48 rounded bg-neutral-200" />
+              <div className="h-3.5 w-32 rounded bg-neutral-100" />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 pt-2">
+            <div className="h-16 rounded-xl bg-neutral-100" />
+            <div className="h-16 rounded-xl bg-neutral-100" />
+            <div className="h-16 rounded-xl bg-neutral-100" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (error && !profile) {

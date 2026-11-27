@@ -2,6 +2,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
+  Loader2,
   MapPin,
   Plus,
   Radio,
@@ -12,9 +13,11 @@ import {
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { LoadingNotice } from '../components/LoadingNotice';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import type { LiveStanding, RaceSummary, RaceSurfaceType } from '../types/api';
+import { readCache, writeCache } from '../utils/apiCache';
 
 const STATUS_TABS = [
   { key: '', label: 'All' },
@@ -89,7 +92,8 @@ function formatDistancesSummary(race: RaceSummary): string {
 
 export function RacesPage() {
   const { user } = useAuth();
-  const [races, setRaces] = useState<RaceSummary[]>([]);
+  const initialCachedRaces = readCache<RaceSummary[]>('races:all', 1000 * 60 * 60 * 12, true);
+  const [races, setRaces] = useState<RaceSummary[]>(initialCachedRaces ?? []);
   const [livePreview, setLivePreview] = useState<{
     race: RaceSummary;
     standings: LiveStanding[];
@@ -98,14 +102,27 @@ export function RacesPage() {
   const [surfaceFilter, setSurfaceFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('All');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCachedRaces);
+  const [refreshing, setRefreshing] = useState(Boolean(initialCachedRaces));
   const [discovering, setDiscovering] = useState(false);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadRaces = async () => {
-    setLoading(true);
+    const isDefaultQuery = !statusFilter && !surfaceFilter && !search.trim();
+    const cacheKey = isDefaultQuery
+      ? 'races:all'
+      : `races:${statusFilter}|${surfaceFilter}|${search.trim().toLowerCase()}`;
+    const cached = readCache<RaceSummary[]>(cacheKey, 1000 * 60 * 60 * 12, isDefaultQuery);
+    if (cached && cached.length > 0) {
+      setRaces(cached);
+      setLoading(false);
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setRefreshing(false);
+    }
     setError(null);
     try {
       const data = await api.listRaces({
@@ -114,6 +131,7 @@ export function RacesPage() {
         q: search.trim() || undefined,
       });
       setRaces(data);
+      writeCache(cacheKey, data, isDefaultQuery);
 
       const activeLive = data.find((r) => r.status === 'live');
       if (activeLive && statusFilter !== 'upcoming' && statusFilter !== 'completed') {
@@ -127,9 +145,12 @@ export function RacesPage() {
         setLivePreview(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load races');
+      if (!cached || cached.length === 0) {
+        setError(err instanceof Error ? err.message : 'Could not load races');
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -177,10 +198,16 @@ export function RacesPage() {
     <div className="space-y-6">
       {/* Header Row */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Bulgarian Races
           </h1>
+          {refreshing && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-neutral-500 ring-1 ring-neutral-200">
+              <Loader2 className="h-3 w-3 animate-spin text-[#FC4C02]" />
+              Updating...
+            </span>
+          )}
         </div>
 
         {canManageRaces && (
@@ -344,13 +371,28 @@ export function RacesPage() {
 
           {/* Match / Race List */}
           {loading ? (
-            <div className="space-y-2.5">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div
-                  key={n}
-                  className="h-16 animate-pulse rounded-xl border border-neutral-200 bg-white"
-                />
-              ))}
+            <div className="space-y-3">
+              <LoadingNotice
+                title="Loading Bulgarian races..."
+                subtitle="Fetching upcoming events and official results."
+              />
+              <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <div
+                    key={n}
+                    className="flex animate-pulse items-center justify-between gap-3 px-4 py-3.5"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div className="h-10 w-11 rounded-xl bg-neutral-100" />
+                      <div className="space-y-2">
+                        <div className="h-3.5 w-44 rounded bg-neutral-200 sm:w-64" />
+                        <div className="h-2.5 w-28 rounded bg-neutral-100 sm:w-40" />
+                      </div>
+                    </div>
+                    <div className="hidden h-6 w-20 rounded-lg bg-neutral-100 sm:block" />
+                  </div>
+                ))}
+              </div>
             </div>
           ) : visibleRaces.length === 0 ? (
             <div className="rounded-2xl border border-neutral-200 bg-white p-10 text-center text-sm text-neutral-500">

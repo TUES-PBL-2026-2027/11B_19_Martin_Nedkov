@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { api } from './api/client';
 import { AuthModal } from './components/AuthModal';
 import { EmailVerificationBanner } from './components/EmailVerificationBanner';
 import { Navbar } from './components/Navbar';
@@ -10,6 +12,10 @@ import { RunnersPage } from './pages/RunnersPage';
 import { TimingHubPage } from './pages/TimingHubPage';
 
 export function App() {
+  useEffect(() => {
+    api.warmup();
+  }, []);
+
   return (
     <AuthProvider>
       <BrowserRouter>

@@ -17,10 +17,12 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { LoadingNotice } from '../components/LoadingNotice';
 import { StatusBadge, SurfaceBadge } from '../components/StatusBadge';
 import { StoryShareModal } from '../components/StoryShareModal';
 import { useAuth } from '../context/AuthContext';
 import type { LeaderboardEntry, LiveStanding, RaceDetail } from '../types/api';
+import { readCache, writeCache } from '../utils/apiCache';
 import type { StoryCardPayload } from '../utils/storyCardRenderer';
 
 const PAGE_SIZE = 50;
@@ -58,7 +60,19 @@ export function RaceDetailPage() {
   useEffect(() => {
     let active = true;
     const loadRace = async () => {
-      setLoading(true);
+      const cached = readCache<RaceDetail>(`race:${slug}`, 1000 * 60 * 30);
+      if (cached) {
+        setRace(cached);
+        setLoading(false);
+        if (cached.distances.length > 0) {
+          const preferred =
+            cached.distances.find((d) => d.label === '21.1 km') ?? cached.distances[0];
+          setSelectedDistanceId(preferred.id);
+        }
+        setViewMode(cached.status === 'live' ? 'live' : 'leaderboard');
+      } else {
+        setLoading(true);
+      }
       setBoardLoading(true);
       setLeaderboard([]);
       setLiveStandings([]);
@@ -67,6 +81,7 @@ export function RaceDetailPage() {
       try {
         const detail = await api.getRaceDetail(slug);
         if (!active) return;
+        writeCache(`race:${slug}`, detail);
         setRace(detail);
         if (detail.distances.length > 0) {
           const preferred =
@@ -78,7 +93,7 @@ export function RaceDetailPage() {
         setViewMode(detail.status === 'live' ? 'live' : 'leaderboard');
         setPage(1);
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load race');
+        if (active && !cached) setError(err instanceof Error ? err.message : 'Failed to load race');
       } finally {
         if (active) setLoading(false);
       }
@@ -141,7 +156,22 @@ export function RaceDetailPage() {
   }, [race, selectedDistanceId, viewMode, genderFilter, search]);
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-2xl border border-neutral-200 bg-white" />;
+    return (
+      <div className="space-y-4">
+        <LoadingNotice
+          title="Loading race details..."
+          subtitle="Fetching distances, editions, and official standings."
+        />
+        <div className="animate-pulse space-y-4 rounded-2xl border border-neutral-200 bg-white p-6">
+          <div className="h-4 w-28 rounded bg-neutral-100" />
+          <div className="h-7 w-72 rounded bg-neutral-200" />
+          <div className="flex gap-4">
+            <div className="h-3.5 w-24 rounded bg-neutral-100" />
+            <div className="h-3.5 w-32 rounded bg-neutral-100" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (error || !race) {

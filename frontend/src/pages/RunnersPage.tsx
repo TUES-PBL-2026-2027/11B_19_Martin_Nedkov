@@ -1,6 +1,7 @@
 import {
   ChevronLeft,
   ChevronRight,
+  Loader2,
   MapPin,
   Plus,
   Search,
@@ -13,21 +14,25 @@ import {
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { LoadingNotice } from '../components/LoadingNotice';
 import { useAuth } from '../context/AuthContext';
 import type { RunnerDirectoryPage } from '../types/api';
+import { readCache, writeCache } from '../utils/apiCache';
 
 const PAGE_SIZE = 24;
 
 export function RunnersPage() {
   const navigate = useNavigate();
   const { user, openAuthModal, refreshMe } = useAuth();
+  const initialCachedDir = readCache<RunnerDirectoryPage>('runners:dir:default', 1000 * 60 * 60 * 12, true);
   const [query, setQuery] = useState('');
   const [gender, setGender] = useState('');
   const [city, setCity] = useState('All');
   const [claimedOnly, setClaimedOnly] = useState(false);
   const [page, setPage] = useState(1);
-  const [directory, setDirectory] = useState<RunnerDirectoryPage | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [directory, setDirectory] = useState<RunnerDirectoryPage | null>(initialCachedDir);
+  const [loading, setLoading] = useState(!initialCachedDir);
+  const [refreshing, setRefreshing] = useState(Boolean(initialCachedDir));
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
@@ -37,8 +42,22 @@ export function RunnersPage() {
 
   useEffect(() => {
     let active = true;
+    const isDefault = !query.trim() && !gender && city === 'All' && !claimedOnly && page === 1;
+    const cacheKey = isDefault
+      ? 'runners:dir:default'
+      : `runners:dir:${query.trim().toLowerCase()}|${gender}|${city}|${claimedOnly}|${page}`;
+    const cached = readCache<RunnerDirectoryPage>(cacheKey, 1000 * 60 * 60 * 12, isDefault);
+    if (cached) {
+      setDirectory(cached);
+      setLoading(false);
+      setRefreshing(true);
+    }
+
     const timer = setTimeout(async () => {
-      setLoading(true);
+      if (!cached) {
+        setLoading(true);
+        setRefreshing(false);
+      }
       setError(null);
       try {
         const data = await api.getRunnerDirectory({
@@ -49,13 +68,21 @@ export function RunnersPage() {
           page,
           pageSize: PAGE_SIZE,
         });
-        if (active) setDirectory(data);
+        if (active) {
+          setDirectory(data);
+          writeCache(cacheKey, data, isDefault);
+        }
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load runners');
+        if (active && !cached) {
+          setError(err instanceof Error ? err.message : 'Failed to load runners');
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    }, 180);
+    }, cached ? 50 : 180);
 
     return () => {
       active = false;
@@ -83,13 +110,19 @@ export function RunnersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-extrabold tracking-tight text-neutral-900 sm:text-[28px]">
             Runners
           </h1>
-          {!loading && (
+          {!loading && totalItems > 0 && (
             <span className="font-mono-time text-xs font-semibold text-neutral-400">
               {totalItems.toLocaleString()}
+            </span>
+          )}
+          {refreshing && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-neutral-500 ring-1 ring-neutral-200">
+              <Loader2 className="h-3 w-3 animate-spin text-[#FC4C02]" />
+              Updating...
             </span>
           )}
         </div>
@@ -190,13 +223,25 @@ export function RunnersPage() {
       )}
 
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={i}
-              className="h-20 animate-pulse rounded-2xl border border-neutral-200 bg-white"
-            />
-          ))}
+        <div className="space-y-3">
+          <LoadingNotice
+            title="Loading runners..."
+            subtitle="Fetching the Bulgarian runner directory."
+          />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div
+                key={i}
+                className="flex animate-pulse items-center gap-3.5 rounded-2xl border border-neutral-200 bg-white p-4"
+              >
+                <div className="h-11 w-11 shrink-0 rounded-xl bg-neutral-100" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="h-3.5 w-32 rounded bg-neutral-200" />
+                  <div className="h-2.5 w-24 rounded bg-neutral-100" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : runners.length === 0 ? (
         <div className="rounded-2xl border border-neutral-200 bg-white p-10 text-center text-sm text-neutral-500">
