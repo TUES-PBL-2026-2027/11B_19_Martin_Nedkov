@@ -357,4 +357,44 @@ class BulgarianSourcesDiscoveryTest {
         assertThat(rows.get(1).bibNumber()).isEqualTo("2681");
         assertThat(rows.get(1).birthYear()).isNull();
     }
+
+    @Test
+    void krosDianaYambolMapsExactLocalLoopDistancesAndRejectsSubWr2kPace() throws Exception {
+        RaceTimingBgDiscoverySource discovery = new RaceTimingBgDiscoverySource(objectMapper);
+        String dianaConfigJson = """
+                {
+                  "contests": {
+                    "1": "Масов старт -Жени",
+                    "2": "Масов старт - Мъже",
+                    "3": "Момичета под 16 г.",
+                    "4": "Момчета под 16 г.",
+                    "5": "Девойки под 18 г.",
+                    "6": "Юноши под 18 г.",
+                    "7": "Девойки под 20 г.",
+                    "8": "Юноши под 20 г.",
+                    "9": "Жени",
+                    "10": "Mъже",
+                    "11": "Училища"
+                  },
+                  "splits": [
+                    {"Contest": "1", "Name": "Lap1"}, {"Contest": "1", "Name": "Finish"},
+                    {"Contest": "9", "Name": "Lap1"}, {"Contest": "9", "Name": "Finish"},
+                    {"Contest": "10", "Name": "Lap1"}, {"Contest": "10", "Name": "Finish"}
+                  ]
+                }
+                """;
+        List<DiscoveredRace.DiscoveredDistance> dists = discovery.parseRaceResultContests(
+                "432538", "Крос \"Диана\"-Ямбол 2026", RaceSurface.CROSS_COUNTRY, dianaConfigJson
+        );
+        assertThat(dists).extracting(DiscoveredRace.DiscoveredDistance::label)
+                .containsExactlyInAnyOrder("1 km", "1.5 km", "2 km", "3 km", "5 km");
+
+        // 04:37 is impossible for 2 km (2:18.5/km beats the 2000m World Record!) but valid for 1.5 km (3:05/km)
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("2.0"), bg.runscore.domain.model.RaceTime.parse("00:04:37")
+        )).isFalse();
+        assertThat(ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("1.5"), bg.runscore.domain.model.RaceTime.parse("00:04:37")
+        )).isTrue();
+    }
 }

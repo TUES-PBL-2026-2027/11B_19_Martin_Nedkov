@@ -194,10 +194,13 @@ public final class ResultSanityValidator {
 
     public static double minPlausibleSecondsPerKm(double km) {
         if (km < 1.0) {
-            return 95.0;   // 1:35 /km (400m/800m sprint)
+            return 105.0;  // 1:45 /km (400m/800m sprint)
         }
-        if (km < 5.0) {
-            return 125.0;  // 2:05 /km (1500m-3000m)
+        if (km < 1.8) {
+            return 130.0;  // 2:10 /km (1000m-1500m; 1500m WR = 2:17/km)
+        }
+        if (km < 4.0) {
+            return 140.0;  // 2:20 /km (2000m WR = 2:21.5/km, 3000m WR = 2:25.7/km)
         }
         if (km < 10.0) {
             return 145.0;  // 2:25 /km (5K WR = 2:31/km)

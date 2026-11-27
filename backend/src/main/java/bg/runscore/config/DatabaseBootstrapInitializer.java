@@ -199,7 +199,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                     SELECT COUNT(*) FROM (
                         SELECT r.id
                         FROM races r
-                        JOIN race_distances rd ON rd.race_id = r.id
+                        LEFT JOIN race_distances rd ON rd.race_id = r.id
                         LEFT JOIN results res ON res.race_distance_id = rd.id
                         WHERE r.slug LIKE 'rtbg%' AND r.status = 'completed'
                         GROUP BY r.id

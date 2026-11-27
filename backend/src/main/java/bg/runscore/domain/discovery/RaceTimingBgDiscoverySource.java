@@ -253,12 +253,12 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
                 continue;
             }
             String lowerLabel = contestLabel.toLowerCase(Locale.ROOT);
-            if (lowerLabel.contains("team") || lowerLabel.contains("отбор")) {
+            if (lowerLabel.contains("team") || lowerLabel.contains("отбор") || lowerLabel.contains("училищ")) {
                 continue;
             }
             BigDecimal km = parseDistanceKm(contestLabel);
             if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
-                km = inferContestDistanceKm(contestId, contestLabel, surface, lapCountByContest);
+                km = inferContestDistanceKm(eventName, contestId, contestLabel, surface, lapCountByContest);
             }
             if (km == null || km.compareTo(new BigDecimal("0.4")) < 0) {
                 if (fallbackContestId == null || lowerLabel.contains("open") || lowerLabel.contains("индивид")) {
@@ -293,6 +293,7 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
     }
 
     private BigDecimal inferContestDistanceKm(
+            String eventName,
             String contestId,
             String contestLabel,
             RaceSurface surface,
@@ -301,26 +302,51 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         if (surface != RaceSurface.CROSS_COUNTRY) {
             return null;
         }
-        // Standard Cross Country championships use 1 km loops (Lap1..LapN + Finish -> N+1 km)
-        Integer laps = lapCountByContest.get(contestId);
-        if (laps != null && laps >= 2 && laps <= 12) {
-            return BigDecimal.valueOf(laps);
-        }
+        String lowerEvent = eventName == null ? "" : eventName.toLowerCase(Locale.ROOT);
         String lower = contestLabel.toLowerCase(Locale.ROOT);
         boolean isWomen = lower.contains("women") || lower.contains("female")
-                || lower.contains("жени") || lower.contains("девойк");
+                || lower.contains("жени") || lower.contains("девойк") || lower.contains("момичет");
         boolean isMen = !isWomen && (lower.contains("men") || lower.contains("male")
-                || lower.contains("мъже") || lower.contains("юнош"));
+                || lower.contains("мъже") || lower.contains("mъже")
+                || lower.contains("юнош") || lower.contains("момчет"));
+
+        // Крос "Диана" – Ямбол uses shorter local park loops (1 / 1.5 / 2 / 3 / 5 km, with 2x2.5 km = 5 km for Seniors & Mass Start)
+        if (lowerEvent.contains("диана") || lowerEvent.contains("diana")) {
+            if (lower.contains("масов") || lower.contains("mass")) return new BigDecimal("5");
+            if (lower.contains("u16") || lower.contains("под 16")) return isWomen ? new BigDecimal("1") : new BigDecimal("1.5");
+            if (lower.contains("u18") || lower.contains("под 18")) return isWomen ? new BigDecimal("1.5") : new BigDecimal("2");
+            if (lower.contains("u20") || lower.contains("под 20") || lower.contains("junior")) {
+                return isWomen ? new BigDecimal("2") : new BigDecimal("3");
+            }
+            if (isWomen || isMen) return new BigDecimal("5");
+            return null;
+        }
+
+        boolean isChampionship = lowerEvent.contains("balkan") || lowerEvent.contains("балкан")
+                || lowerEvent.contains("национал") || lowerEvent.contains("national")
+                || lowerEvent.contains("шампионат") || lowerEvent.contains("championship")
+                || lowerEvent.contains("дп ");
+
+        // Official Balkan / National Cross Country championships use 1 km loops (Lap1..LapN + Finish -> N+1 km).
+        // Never assume laps == 2 means 2 km on local non-championship cross-country races (often 2x2.5 km = 5 km).
+        Integer laps = lapCountByContest.get(contestId);
+        if (laps != null && ((isChampionship && laps >= 2 && laps <= 12) || (laps >= 4 && laps <= 12))) {
+            return BigDecimal.valueOf(laps);
+        }
+
+        if (lower.contains("масов") || lower.contains("mass")) {
+            return new BigDecimal("5");
+        }
         if (lower.contains("u16") || lower.contains("под 16")) return new BigDecimal("2");
         if (lower.contains("u18") || lower.contains("под 18")) return isWomen ? new BigDecimal("3") : new BigDecimal("4");
-        if (lower.contains("u20") || lower.contains("junior") || lower.contains("юнош") || lower.contains("девойк")) {
+        if (lower.contains("u20") || lower.contains("под 20") || lower.contains("junior") || lower.contains("юнош") || lower.contains("девойк")) {
             return isWomen ? new BigDecimal("4") : new BigDecimal("6");
         }
         if (lower.contains("u23") || lower.contains("под 23")) {
             return isWomen ? new BigDecimal("6") : new BigDecimal("8");
         }
-        if (isWomen) return new BigDecimal("8");
-        if (isMen) return new BigDecimal("10");
+        if (isWomen) return isChampionship ? new BigDecimal("8") : new BigDecimal("5");
+        if (isMen) return isChampionship ? new BigDecimal("10") : new BigDecimal("5");
         return null;
     }
 
