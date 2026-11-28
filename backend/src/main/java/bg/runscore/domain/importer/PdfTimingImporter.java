@@ -55,6 +55,23 @@ public class PdfTimingImporter implements TimingImporter {
             "([\\p{L}][\\p{L}'\\-]{1,}(?:\\s+[\\p{L}][\\p{L}'\\-]{1,}){1,2})"
     );
 
+    private static final Pattern NON_FINISHER_LINE = Pattern.compile(
+            "(?:^|\\s)(?:DNS|DNF|DSQ|DQ|OVT)(?:$|\\s)",
+            Pattern.CASE_INSENSITIVE
+    );
+    // Structured MYLAPS / Sofia Marathon tabular row before Time:
+    // e.g. "1 SHEDRACK KIPTOO KIMAIYO 5 Male KEN 1992" or "1 Marinela Nineva 2249 Female BUL"
+    private static final Pattern MYLAPS_ROW_BEFORE_TIME = Pattern.compile(
+            "^\\d{1,5}\\.?\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s*(\\d{1,6})\\s+(Male|Female|M|F|W|М|Ж)\\b(?:\\s+[A-Z]{2,3})?(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+    // Structured Sofia 2023 10K row before Time:
+    // e.g. "1 3821 BUL Ivo Balabanov Male"
+    private static final Pattern BIB_NAT_NAME_BEFORE_TIME = Pattern.compile(
+            "^\\d{1,5}\\.?\\s+(\\d{1,6})\\s+[A-Z]{2,3}\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s+(Male|Female|M|F|W|М|Ж)\\b(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
+
     public List<ParsedResultRow> parsePdfBytes(byte[] pdfBytes) {
         if (pdfBytes == null || pdfBytes.length == 0) {
             throw new IllegalArgumentException("Uploaded PDF file is empty");
@@ -66,7 +83,7 @@ public class PdfTimingImporter implements TimingImporter {
         String extractedText;
         try (PDDocument document = Loader.loadPDF(pdfBytes)) {
             PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
+            stripper.setSortByPosition(false);
             extractedText = stripper.getText(document);
         } catch (IOException ex) {
             throw new IllegalArgumentException("Could not read PDF file: " + ex.getMessage(), ex);
@@ -102,8 +119,9 @@ public class PdfTimingImporter implements TimingImporter {
                 continue;
             }
 
-            // Skip header/footer metadata lines
-            if (lowerLine.startsWith("page ") || lowerLine.startsWith("стр.") || lowerLine.contains("printed ")) {
+            // Skip header/footer metadata or non-finisher (DNS/DNF/DSQ) lines
+            if (lowerLine.startsWith("page ") || lowerLine.startsWith("стр.") || lowerLine.contains("printed ")
+                    || NON_FINISHER_LINE.matcher(line).find()) {
                 continue;
             }
 
@@ -135,6 +153,37 @@ public class PdfTimingImporter implements TimingImporter {
             RaceTime finishTime = foundTimes.size() >= 2 ? foundTimes.get(foundTimes.size() - 1) : foundTimes.get(0);
 
             String beforeTime = firstTimeStart > 0 ? line.substring(0, firstTimeStart).trim() : line;
+
+            // Fast-path 1: Official MYLAPS / Sofia Marathon tabular row ("Pos Name Bib Gender [NAT] [YoB]")
+            Matcher mylapsMatcher = MYLAPS_ROW_BEFORE_TIME.matcher(beforeTime);
+            if (mylapsMatcher.matches()) {
+                String mName = mylapsMatcher.group(1).replaceAll("\\s+", " ").trim();
+                String mBib = mylapsMatcher.group(2).trim();
+                Gender mGender = parseGender(mylapsMatcher.group(3));
+                Integer mBirthYear = mylapsMatcher.group(4) != null ? Integer.parseInt(mylapsMatcher.group(4)) : null;
+                String norm = BulgarianTransliterator.normalizeName(mName);
+                if (!norm.isEmpty() && seenRunners.add(norm)) {
+                    String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
+                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime));
+                }
+                continue;
+            }
+
+            // Fast-path 2: Official Sofia 2023 10K tabular row ("Pos Bib NAT Name Gender [YoB]")
+            Matcher bibNatMatcher = BIB_NAT_NAME_BEFORE_TIME.matcher(beforeTime);
+            if (bibNatMatcher.matches()) {
+                String mBib = bibNatMatcher.group(1).trim();
+                String mName = bibNatMatcher.group(2).replaceAll("\\s+", " ").trim();
+                Gender mGender = parseGender(bibNatMatcher.group(3));
+                Integer mBirthYear = bibNatMatcher.group(4) != null ? Integer.parseInt(bibNatMatcher.group(4)) : null;
+                String norm = BulgarianTransliterator.normalizeName(mName);
+                if (!norm.isEmpty() && seenRunners.add(norm)) {
+                    String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
+                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime));
+                }
+                continue;
+            }
+
             String bib = null;
             String remainder = beforeTime;
 

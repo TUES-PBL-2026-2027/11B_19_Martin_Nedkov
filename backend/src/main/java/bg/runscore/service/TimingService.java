@@ -124,7 +124,7 @@ public class TimingService {
                 }
                 boolean plausible = isDistanceRanked
                         ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
-                        : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime());
+                        : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.gender(), row.finishTime());
                 if (ResultSanityValidator.isNonRunningRoute(row.category()) || !plausible) {
                     rejectedFinishedInBatch++;
                 } else if (row.finishTime() != null) {
@@ -147,7 +147,7 @@ public class TimingService {
         for (ParsedResultRow row : rows) {
             boolean plausible = isDistanceRanked
                     ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
-                    : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.finishTime());
+                    : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.gender(), row.finishTime());
             if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
                     || ResultSanityValidator.isNonRunningRoute(row.category())
                     || !plausible) {

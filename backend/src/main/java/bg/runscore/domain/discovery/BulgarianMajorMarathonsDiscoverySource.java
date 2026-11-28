@@ -56,7 +56,8 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
             String city,
             String organizer,
             String resultsPageUrl,
-            String fallbackRaceResultEventId
+            String fallbackRaceResultEventId,
+            List<DiscoveredRace.DiscoveredDistance> staticDistances
     ) {
     }
 
@@ -68,7 +69,8 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
                     "Sofia",
                     "Sofia Marathon Association",
                     "https://sofiamarathon.bg/en/results/results-2026/",
-                    "428663"
+                    "428663",
+                    List.of()
             ),
             new FlagshipEditionSpec(
                     "Wizz Air Sofia Marathon",
@@ -77,7 +79,54 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
                     "Sofia",
                     "Sofia Marathon Association",
                     "https://sofiamarathon.bg/en/results/results-2025/",
-                    "366218"
+                    "366218",
+                    List.of()
+            ),
+            new FlagshipEditionSpec(
+                    "Wizz Air Sofia Marathon",
+                    2024,
+                    LocalDate.of(2024, 10, 13),
+                    "Sofia",
+                    "Sofia Marathon Association",
+                    "https://sofiamarathon.bg/en/results/2024-2/",
+                    null,
+                    List.of(
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "10 km", new BigDecimal("10.00"), 60, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-10k-male.pdf|https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-10k-female-resultes.pdf"
+                            ),
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "21.1 km", new BigDecimal("21.10"), 127, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-half-male.pdf|https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-halfm-female-results.pdf"
+                            ),
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "42.2 km", new BigDecimal("42.20"), 253, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-results-male.pdf|https://sofiamarathon.bg/wp-content/uploads/2025/02/2024-female-results.pdf"
+                            )
+                    )
+            ),
+            new FlagshipEditionSpec(
+                    "Wizz Air Sofia Marathon",
+                    2023,
+                    LocalDate.of(2023, 10, 8),
+                    "Sofia",
+                    "Sofia Marathon Association",
+                    "https://sofiamarathon.bg/en/results/2023-2/",
+                    null,
+                    List.of(
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "10 km", new BigDecimal("10.00"), 60, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/10k-finisher_list-male.pdf"
+                            ),
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "21.1 km", new BigDecimal("21.10"), 127, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/2023-half-finisher__list-male.pdf|https://sofiamarathon.bg/wp-content/uploads/2025/02/half-finisher__list-female.csv-half-finisher__list-female.csv.pdf"
+                            ),
+                            new DiscoveredRace.DiscoveredDistance(
+                                    "42.2 km", new BigDecimal("42.20"), 253, "pdf-url",
+                                    "https://sofiamarathon.bg/wp-content/uploads/2025/02/2023-marathon-finisher_list-male.pdf|https://sofiamarathon.bg/wp-content/uploads/2025/02/2023-finisher-list-female-1.pdf"
+                            )
+                    )
             )
     );
 
@@ -99,13 +148,24 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
 
     @Override
     public String getDisplayName() {
-        return "Bulgarian Flagship Marathons (Sofia Marathon 2025–2026)";
+        return "Bulgarian Flagship Marathons (Sofia Marathon 2023–2026)";
     }
 
     @Override
     public List<DiscoveredRace> discoverRaces(int maxEvents) {
+        return discoverFromSpecs(LocalDate.now().getYear() - 1);
+    }
+
+    @Override
+    public List<DiscoveredRace> discoverHistoricalArchive(int yearsBack, int maxEvents) {
+        int minYear = LocalDate.now().getYear() - Math.min(Math.max(yearsBack, 1), 5);
+        return discoverFromSpecs(minYear);
+    }
+
+    private List<DiscoveredRace> discoverFromSpecs(int minYear) {
         List<DiscoveredRace> discovered = new ArrayList<>();
         for (FlagshipEditionSpec spec : FLAGSHIP_EDITIONS) {
+            if (spec.year() < minYear) continue;
             try {
                 DiscoveredRace race = resolveEdition(spec);
                 if (race != null) {
@@ -120,24 +180,32 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
     }
 
     private DiscoveredRace resolveEdition(FlagshipEditionSpec spec) {
-        String eventId = null;
-        String pageHtml = fetch(spec.resultsPageUrl());
-        if (pageHtml != null) {
-            Matcher m = RRPUBLISH_ID_PATTERN.matcher(pageHtml);
-            if (m.find()) {
-                eventId = m.group(1);
-            }
-        }
-        if (eventId == null || eventId.isBlank()) {
-            eventId = spec.fallbackRaceResultEventId();
-        }
-        if (eventId == null || eventId.isBlank()) {
-            return null;
-        }
+        List<DiscoveredRace.DiscoveredDistance> distances;
+        String timingUrl;
 
-        List<DiscoveredRace.DiscoveredDistance> distances = fetchContests(eventId);
-        if (distances.isEmpty()) {
-            return null;
+        if (spec.staticDistances() != null && !spec.staticDistances().isEmpty()) {
+            distances = spec.staticDistances();
+            timingUrl = spec.resultsPageUrl();
+        } else {
+            String eventId = null;
+            String pageHtml = fetch(spec.resultsPageUrl());
+            if (pageHtml != null) {
+                Matcher m = RRPUBLISH_ID_PATTERN.matcher(pageHtml);
+                if (m.find()) {
+                    eventId = m.group(1);
+                }
+            }
+            if (eventId == null || eventId.isBlank()) {
+                eventId = spec.fallbackRaceResultEventId();
+            }
+            if (eventId == null || eventId.isBlank()) {
+                return null;
+            }
+            distances = fetchContests(eventId);
+            if (distances.isEmpty()) {
+                return null;
+            }
+            timingUrl = "https://my.raceresult.com/" + eventId + "/results";
         }
 
         String raceName = spec.canonicalSeriesName() + " " + spec.year();
@@ -156,7 +224,7 @@ public class BulgarianMajorMarathonsDiscoverySource implements RaceDiscoverySour
                 spec.organizer(),
                 spec.resultsPageUrl(),
                 spec.resultsPageUrl(),
-                "https://my.raceresult.com/" + eventId + "/results",
+                timingUrl,
                 distances
         );
     }

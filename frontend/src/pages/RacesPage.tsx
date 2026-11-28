@@ -29,6 +29,8 @@ const STATUS_TABS = [
 
 const CITY_PILLS = ['All', 'Sofia', 'Plovdiv', 'Varna', 'Burgas', 'Pleven'];
 
+const YEAR_PILLS = ['All', '2026', '2025', '2024', '2023', '2022'];
+
 const SURFACE_FILTERS: Array<{
   key: '' | RaceSurfaceType;
   label: string;
@@ -108,6 +110,7 @@ export function RacesPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [surfaceFilter, setSurfaceFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('All');
+  const [yearFilter, setYearFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(!initialCachedRaces);
   const [refreshing, setRefreshing] = useState(Boolean(initialCachedRaces));
@@ -186,16 +189,26 @@ export function RacesPage() {
     }
   };
 
-  const visibleRaces =
+  const cityFilteredRaces =
     cityFilter === 'All'
       ? races
       : races.filter((r) => r.city.toLowerCase().includes(cityFilter.toLowerCase()));
 
+  const visibleRaces =
+    yearFilter === 'All' || statusFilter === 'upcoming' || statusFilter === 'live'
+      ? cityFilteredRaces
+      : cityFilteredRaces.filter((r) => {
+          const yr = r.editionYear ?? new Date(r.startDate).getFullYear();
+          return String(yr) === yearFilter;
+        });
+
   const liveRaces = visibleRaces.filter((r) => r.status === 'live');
-  const upcomingRaces = visibleRaces.filter((r) => r.status === 'upcoming');
-  const completedRaces = groupCompletedBySeries(
-    visibleRaces.filter((r) => r.status === 'completed')
-  );
+  const upcomingRaces =
+    yearFilter === 'All' ? visibleRaces.filter((r) => r.status === 'upcoming') : [];
+  const completedRaces =
+    yearFilter === 'All'
+      ? groupCompletedBySeries(visibleRaces.filter((r) => r.status === 'completed'))
+      : visibleRaces.filter((r) => r.status === 'completed');
   const displayTotalCount = liveRaces.length + upcomingRaces.length + completedRaces.length;
 
   const spotlightTotalKm = livePreview?.race.distances[0]?.distanceKm ?? 100;
@@ -374,6 +387,28 @@ export function RacesPage() {
                 ))}
               </div>
             </div>
+
+            {statusFilter !== 'upcoming' && statusFilter !== 'live' && (
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-neutral-200/70 bg-neutral-50/40 px-3.5 py-2 sm:px-4">
+                <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                  Year
+                </span>
+                {YEAR_PILLS.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setYearFilter(yr)}
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono-time text-xs font-semibold transition ${
+                      yearFilter === yr
+                        ? 'bg-[#FC4C02] text-white'
+                        : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
+                    }`}
+                  >
+                    {yr === 'All' ? 'All years' : yr}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Match / Race List */}

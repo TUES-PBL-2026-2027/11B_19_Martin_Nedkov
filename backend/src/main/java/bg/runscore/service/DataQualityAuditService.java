@@ -50,20 +50,42 @@ public class DataQualityAuditService {
 
     private List<AuditIssueDto> findTooFastWinnerPaces() {
         return jdbcClient.sql("""
-                        SELECT ra.slug, ra.name, ra.surface, rd.label,
-                               COUNT(*)::INTEGER AS finishers,
-                               format_duration_ms(MIN(res.finish_time_ms)) AS winner_time,
-                               format_pace_per_km(MIN(res.finish_time_ms), rd.distance_km) AS winner_pace
-                        FROM results res
-                        JOIN race_distances rd ON rd.id = res.race_distance_id
-                        JOIN races ra ON ra.id = rd.race_id
-                        WHERE rd.ranking_mode = 'time'
-                          AND res.status = 'finished'
-                          AND res.finish_time_ms IS NOT NULL
-                        GROUP BY ra.slug, ra.name, ra.surface, rd.id, rd.label, rd.distance_km
-                        HAVING (rd.distance_km >= 5 AND (MIN(res.finish_time_ms) / 1000.0) / rd.distance_km < 165)
-                            OR (rd.distance_km < 5 AND (MIN(res.finish_time_ms) / 1000.0) / rd.distance_km < 145)
-                        ORDER BY (MIN(res.finish_time_ms) / 1000.0) / rd.distance_km ASC
+                        WITH gender_best AS (
+                            SELECT ra.slug, ra.name, ra.surface, rd.label, rd.distance_km,
+                                   COUNT(*)::INTEGER AS finishers,
+                                   MIN(res.finish_time_ms) AS overall_min,
+                                   MIN(res.finish_time_ms) FILTER (WHERE run.gender = 'F') AS female_min
+                            FROM results res
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            JOIN races ra ON ra.id = rd.race_id
+                            JOIN runners run ON run.id = res.runner_id
+                            WHERE rd.ranking_mode = 'time'
+                              AND res.status = 'finished'
+                              AND res.finish_time_ms IS NOT NULL
+                            GROUP BY ra.slug, ra.name, ra.surface, rd.id, rd.label, rd.distance_km
+                        )
+                        SELECT slug, name, surface, label, finishers,
+                               CASE
+                                   WHEN female_min IS NOT NULL AND (
+                                       (distance_km >= 20 AND (female_min / 1000.0) / distance_km < 180)
+                                       OR (distance_km >= 5 AND distance_km < 20 AND (female_min / 1000.0) / distance_km < 172)
+                                       OR (distance_km < 5 AND (female_min / 1000.0) / distance_km < 158)
+                                   ) THEN 'Women #1 ' || format_duration_ms(female_min) || ' (' || format_pace_per_km(female_min, distance_km) || ' /km)'
+                                   ELSE '#1 winner ' || format_duration_ms(overall_min) || ' (' || format_pace_per_km(overall_min, distance_km) || ' /km)'
+                               END AS detail,
+                               LEAST(
+                                   (overall_min / 1000.0) / distance_km,
+                                   COALESCE((female_min / 1000.0) / distance_km, 9999)
+                               ) AS sort_pace
+                        FROM gender_best
+                        WHERE (distance_km >= 5 AND (overall_min / 1000.0) / distance_km < 165)
+                           OR (distance_km < 5 AND (overall_min / 1000.0) / distance_km < 145)
+                           OR (female_min IS NOT NULL AND (
+                               (distance_km >= 20 AND (female_min / 1000.0) / distance_km < 180)
+                               OR (distance_km >= 5 AND distance_km < 20 AND (female_min / 1000.0) / distance_km < 172)
+                               OR (distance_km < 5 AND (female_min / 1000.0) / distance_km < 158)
+                           ))
+                        ORDER BY sort_pace ASC
                         LIMIT 40
                         """)
                 .query((rs, rowNum) -> new AuditIssueDto(
@@ -74,7 +96,7 @@ public class DataQualityAuditService {
                         rs.getString("label"),
                         rs.getString("surface"),
                         rs.getInt("finishers"),
-                        "#1 winner " + rs.getString("winner_time") + " (" + rs.getString("winner_pace") + " /km)"
+                        rs.getString("detail")
                 ))
                 .list();
     }

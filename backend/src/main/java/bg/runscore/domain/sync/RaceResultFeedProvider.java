@@ -521,14 +521,16 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             return null;
         }
 
-        // Reject explicit DNF / DNS / DSQ / OVT rows even when my.raceresult.com populates an intermediate split time
+        // Reject explicit DNF / DNS / DSQ / OVT rows and incomplete-lap deficit rows ("-17 LAP")
         for (String cell : cells) {
             String upperCell = cell.trim().toUpperCase(Locale.ROOT);
             if (upperCell.equals("DNF") || upperCell.equals("DNS") || upperCell.equals("DSQ")
                     || upperCell.equals("DQ") || upperCell.equals("OOT") || upperCell.equals("OVT")
                     || upperCell.equals("DID NOT FINISH") || upperCell.equals("DID NOT START")
                     || upperCell.equals("DISQUALIFIED")
-                    || upperCell.startsWith("DNF ") || upperCell.startsWith("DSQ ")) {
+                    || upperCell.startsWith("DNF ") || upperCell.startsWith("DSQ ")
+                    || upperCell.matches("^-\\d+\\s*LAPS?$")
+                    || upperCell.matches("^-\\d+\\s*ОБИКОЛК.*$")) {
                 return null;
             }
         }

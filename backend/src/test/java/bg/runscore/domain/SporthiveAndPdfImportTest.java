@@ -134,4 +134,43 @@ class SporthiveAndPdfImportTest {
         assertThat(rows.get(1).gender()).isEqualTo(Gender.F);
         assertThat(rows.get(1).finishTime().formatClock()).isEqualTo("00:38:15");
     }
+
+    @Test
+    void parsesSofiaMarathon2023And2024OfficialPdfTablesAndEnforcesWomenWorldRecordFloor() {
+        PdfTimingImporter importer = new PdfTimingImporter();
+        String sofiaPdfText = """
+                position name bib gender nat YoB Time
+                1 SHEDRACK KIPTOO KIMAIYO 5 Male KEN 1992 02:15:04
+                2 CORNELIUS KIBIWOTT CHEPKOK2 Male KEN 1993 02:15:25
+                3 Valentine Benedek-Jebet 6003 Female KEN 1997 01:12:04
+                4 3821 BUL Ivo Balabanov Male 00:32:01 00:32:00
+                DNS Rene Mayr 703 Male AUT 1981
+                Zarya Salova 661 Female BUL DNF DNF
+                """;
+        List<ParsedResultRow> rows = importer.parseExtractedText(sofiaPdfText);
+        assertThat(rows).hasSize(4);
+        assertThat(rows.get(0).fullName()).isEqualTo("SHEDRACK KIPTOO KIMAIYO");
+        assertThat(rows.get(0).bibNumber()).isEqualTo("5");
+        assertThat(rows.get(0).birthYear()).isEqualTo(1992);
+        assertThat(rows.get(0).club()).isNull();
+        assertThat(rows.get(1).fullName()).isEqualTo("CORNELIUS KIBIWOTT CHEPKOK");
+        assertThat(rows.get(1).bibNumber()).isEqualTo("2");
+        assertThat(rows.get(2).fullName()).isEqualTo("Valentine Benedek-Jebet");
+        assertThat(rows.get(2).bibNumber()).isEqualTo("6003");
+        assertThat(rows.get(2).gender()).isEqualTo(Gender.F);
+        assertThat(rows.get(3).fullName()).isEqualTo("Ivo Balabanov");
+        assertThat(rows.get(3).bibNumber()).isEqualTo("3821");
+        assertThat(rows.get(3).finishTime().formatClock()).isEqualTo("00:32:00");
+
+        // Women's Half Marathon WR is 1:02:52 — 1:02:28 for F must be rejected while 1:04:35 for M passes
+        assertThat(bg.runscore.domain.importer.ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("21.1"), Gender.F, bg.runscore.domain.model.RaceTime.parse("01:02:28")
+        )).isFalse();
+        assertThat(bg.runscore.domain.importer.ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("21.1"), Gender.F, bg.runscore.domain.model.RaceTime.parse("01:12:04")
+        )).isTrue();
+        assertThat(bg.runscore.domain.importer.ResultSanityValidator.isPlausibleRunningTime(
+                new java.math.BigDecimal("21.1"), Gender.M, bg.runscore.domain.model.RaceTime.parse("01:04:35")
+        )).isTrue();
+    }
 }

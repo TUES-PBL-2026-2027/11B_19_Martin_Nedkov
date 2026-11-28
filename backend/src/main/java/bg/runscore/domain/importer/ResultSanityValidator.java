@@ -1,5 +1,6 @@
 package bg.runscore.domain.importer;
 
+import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.transliteration.BulgarianTransliterator;
 
@@ -161,6 +162,10 @@ public final class ResultSanityValidator {
      * short-course GPS variance for legitimate elite runners.
      */
     public static boolean isPlausibleRunningTime(BigDecimal distanceKm, RaceTime finishTime) {
+        return isPlausibleRunningTime(distanceKm, Gender.M, finishTime);
+    }
+
+    public static boolean isPlausibleRunningTime(BigDecimal distanceKm, Gender gender, RaceTime finishTime) {
         if (finishTime == null) {
             return true; // DNF / DNS / registered rows have null finish time
         }
@@ -174,7 +179,7 @@ public final class ResultSanityValidator {
 
         double km = distanceKm.doubleValue();
         double secondsPerKm = (ms / 1000.0) / km;
-        double minSecondsPerKm = minPlausibleSecondsPerKm(km);
+        double minSecondsPerKm = minPlausibleSecondsPerKm(km, gender);
         return secondsPerKm >= minSecondsPerKm;
     }
 
@@ -195,6 +200,19 @@ public final class ResultSanityValidator {
     }
 
     public static double minPlausibleSecondsPerKm(double km) {
+        return minPlausibleSecondsPerKm(km, Gender.M);
+    }
+
+    public static double minPlausibleSecondsPerKm(double km, Gender gender) {
+        if (gender == Gender.F) {
+            if (km < 1.0) return 118.0;   // 1:58 /km (Women 400m/800m sprint)
+            if (km < 1.8) return 145.0;   // 2:25 /km (Women 1500m WR = 2:32/km)
+            if (km < 4.0) return 158.0;   // 2:38 /km (Women 3000m WR = 2:42/km)
+            if (km < 10.0) return 165.0;  // 2:45 /km (Women 5K WR = 13:54 -> 2:46.8/km)
+            if (km < 21.0) return 172.0;  // 2:52 /km (Women 10K WR = 28:46 -> 2:52.6/km)
+            if (km < 42.0) return 179.0;  // 2:59 /km (Women Half WR = 1:02:52 -> 2:58.7/km; catches 1:02:28 DSQ/short-course)
+            return 185.0;                 // 3:05 /km (Women Marathon WR = 2:09:56 -> 3:04.7/km)
+        }
         if (km < 1.0) {
             return 105.0;  // 1:45 /km (400m/800m sprint)
         }
