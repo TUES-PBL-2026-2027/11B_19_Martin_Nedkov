@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { LoadingNotice } from '../components/LoadingNotice';
 import { StatusBadge } from '../components/StatusBadge';
@@ -20,10 +20,11 @@ import type { LiveStanding, RaceSummary, RaceSurfaceType } from '../types/api';
 import { readCache, writeCache } from '../utils/apiCache';
 import { usePageMeta } from '../utils/seo';
 
-const STATUS_TABS = [
-  { key: '', label: 'All' },
-  { key: 'upcoming', label: 'Upcoming' },
+type RaceTabKey = 'completed' | 'upcoming' | 'live';
+
+const STATUS_TABS: Array<{ key: RaceTabKey; label: string }> = [
   { key: 'completed', label: 'Results' },
+  { key: 'upcoming', label: 'Upcoming' },
   { key: 'live', label: 'Live' },
 ];
 
@@ -95,19 +96,24 @@ function formatDistancesSummary(race: RaceSummary): string {
 
 export function RacesPage() {
   usePageMeta({
-    title: 'RunHub Bulgaria — Running Races, Calendar & Official Results',
+    title: 'Bulgarian Races & Results — RunHub Bulgaria',
     description:
       'Browse upcoming and completed Bulgarian running races across road, trail, track, and cross country with official results and live splits.',
-    canonicalPath: '/',
+    canonicalPath: '/races',
   });
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const initialTab: RaceTabKey =
+    tabParam === 'upcoming' ? 'upcoming' : tabParam === 'live' ? 'live' : 'completed';
+
   const initialCachedRaces = readCache<RaceSummary[]>('races:all', 1000 * 60 * 60 * 12, true);
   const [races, setRaces] = useState<RaceSummary[]>(initialCachedRaces ?? []);
   const [livePreview, setLivePreview] = useState<{
     race: RaceSummary;
     standings: LiveStanding[];
   } | null>(null);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<RaceTabKey>(initialTab);
   const [surfaceFilter, setSurfaceFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
@@ -119,11 +125,29 @@ export function RacesPage() {
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const nextTab: RaceTabKey =
+      t === 'upcoming' ? 'upcoming' : t === 'live' ? 'live' : 'completed';
+    setStatusFilter(nextTab);
+  }, [searchParams]);
+
+  const handleTabChange = (nextTab: RaceTabKey) => {
+    setStatusFilter(nextTab);
+    if (nextTab === 'completed') {
+      if (searchParams.has('tab')) {
+        setSearchParams({}, { replace: true });
+      }
+    } else {
+      setSearchParams({ tab: nextTab }, { replace: true });
+    }
+  };
+
   const loadRaces = async () => {
-    const isDefaultQuery = !statusFilter && !surfaceFilter && !search.trim();
+    const isDefaultQuery = !surfaceFilter && !search.trim();
     const cacheKey = isDefaultQuery
       ? 'races:all'
-      : `races:${statusFilter}|${surfaceFilter}|${search.trim().toLowerCase()}`;
+      : `races:${surfaceFilter}|${search.trim().toLowerCase()}`;
     const cached = readCache<RaceSummary[]>(cacheKey, 1000 * 60 * 60 * 12, isDefaultQuery);
     if (cached && cached.length > 0) {
       setRaces(cached);
@@ -136,7 +160,6 @@ export function RacesPage() {
     setError(null);
     try {
       const data = await api.listRaces({
-        status: statusFilter || undefined,
         surface: surfaceFilter || undefined,
         q: search.trim() || undefined,
       });
@@ -144,7 +167,7 @@ export function RacesPage() {
       writeCache(cacheKey, data, isDefaultQuery);
 
       const activeLive = data.find((r) => r.status === 'live');
-      if (activeLive && statusFilter !== 'upcoming' && statusFilter !== 'completed') {
+      if (activeLive) {
         try {
           const standings = await api.getLiveStandings(activeLive.slug);
           setLivePreview({ race: activeLive, standings });
@@ -170,7 +193,7 @@ export function RacesPage() {
     }, 150);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, surfaceFilter, search]);
+  }, [surfaceFilter, search]);
 
   const handleDiscoverAll = async () => {
     setDiscovering(true);
@@ -194,22 +217,29 @@ export function RacesPage() {
       ? races
       : races.filter((r) => r.city.toLowerCase().includes(cityFilter.toLowerCase()));
 
-  const visibleRaces =
-    yearFilter === 'All' || statusFilter === 'upcoming' || statusFilter === 'live'
-      ? cityFilteredRaces
-      : cityFilteredRaces.filter((r) => {
+  const liveRaces = cityFilteredRaces.filter((r) => r.status === 'live');
+  const upcomingRaces = cityFilteredRaces.filter((r) => r.status === 'upcoming');
+  const completedBase = cityFilteredRaces.filter((r) => r.status === 'completed');
+  const completedRaces =
+    yearFilter === 'All'
+      ? groupCompletedBySeries(completedBase)
+      : completedBase.filter((r) => {
           const yr = r.editionYear ?? new Date(r.startDate).getFullYear();
           return String(yr) === yearFilter;
         });
 
-  const liveRaces = visibleRaces.filter((r) => r.status === 'live');
-  const upcomingRaces =
-    yearFilter === 'All' ? visibleRaces.filter((r) => r.status === 'upcoming') : [];
-  const completedRaces =
-    yearFilter === 'All'
-      ? groupCompletedBySeries(visibleRaces.filter((r) => r.status === 'completed'))
-      : visibleRaces.filter((r) => r.status === 'completed');
-  const displayTotalCount = liveRaces.length + upcomingRaces.length + completedRaces.length;
+  const activeTabRaces =
+    statusFilter === 'completed'
+      ? completedRaces
+      : statusFilter === 'upcoming'
+        ? upcomingRaces
+        : liveRaces;
+  const activeTabTitle =
+    statusFilter === 'completed'
+      ? 'Official Results'
+      : statusFilter === 'upcoming'
+        ? 'Upcoming Races'
+        : 'Live Now';
 
   const spotlightTotalKm = livePreview?.race.distances[0]?.distanceKm ?? 100;
   const canManageRaces = user?.role === 'admin' || user?.role === 'organizer';
@@ -309,17 +339,17 @@ export function RacesPage() {
               <div className="no-scrollbar flex flex-nowrap items-center gap-4 overflow-x-auto sm:gap-5">
                 {STATUS_TABS.map((tab) => {
                   const count =
-                    tab.key === ''
-                      ? displayTotalCount
-                      : tab.key === 'completed'
-                        ? completedRaces.length
-                        : visibleRaces.filter((r) => r.status === tab.key).length;
+                    tab.key === 'completed'
+                      ? completedRaces.length
+                      : tab.key === 'upcoming'
+                        ? upcomingRaces.length
+                        : liveRaces.length;
                   const active = statusFilter === tab.key;
                   return (
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setStatusFilter(tab.key)}
+                      onClick={() => handleTabChange(tab.key)}
                       className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-1.5 text-sm font-bold transition ${
                         active
                           ? 'border-[#FC4C02] text-neutral-900'
@@ -388,7 +418,7 @@ export function RacesPage() {
               </div>
             </div>
 
-            {statusFilter !== 'upcoming' && statusFilter !== 'live' && (
+            {statusFilter === 'completed' && (
               <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-neutral-200/70 bg-neutral-50/40 px-3.5 py-2 sm:px-4">
                 <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                   Year
@@ -436,21 +466,17 @@ export function RacesPage() {
                 ))}
               </div>
             </div>
-          ) : visibleRaces.length === 0 ? (
+          ) : activeTabRaces.length === 0 ? (
             <div className="rounded-2xl border border-neutral-200 bg-white p-10 text-center text-sm text-neutral-500">
               No races match these filters.
             </div>
           ) : (
             <div className="space-y-5">
-              {liveRaces.length > 0 && (
-                <RaceGroup title="Live Now" races={liveRaces} />
-              )}
-              {upcomingRaces.length > 0 && (
-                <RaceGroup title="Upcoming" races={upcomingRaces} />
-              )}
-              {completedRaces.length > 0 && (
-                <RaceGroup title="Recent Results" races={completedRaces} groupedBySeries />
-              )}
+              <RaceGroup
+                title={activeTabTitle}
+                races={activeTabRaces}
+                groupedBySeries={statusFilter === 'completed' && yearFilter === 'All'}
+              />
             </div>
           )}
         </div>

@@ -324,3 +324,72 @@ export interface DataQualityAudit {
   duplicateEditionCount: number;
   issues: AuditIssue[];
 }
+
+export type RankingCategoryKey = '5k' | '10k' | 'half' | 'marathon' | '50k' | '100k';
+
+export interface RankingEntry {
+  rank: number;
+  runnerSlug: string;
+  runnerName: string;
+  gender: string;
+  birthYear: number | null;
+  club: string | null;
+  city: string | null;
+  raceSlug: string;
+  raceName: string;
+  distanceLabel: string;
+  distanceKm: number;
+  finishTimeMs: number;
+  finishTimeFormatted: string;
+  pacePerKm: string | null;
+  achievedDate: string;
+  editionYear: number;
+}
+
+export interface RankingsResponse {
+  category: string;
+  categoryLabel: string;
+  gender: string;
+  year: number | null;
+  entries: RankingEntry[];
+}
+
+export interface HomeRecentRace {
+  slug: string;
+  name: string;
+  city: string;
+  startDate: string;
+  surface: string;
+  surfaceBadge: string;
+  primaryDistanceLabel: string | null;
+  finishersCount: number;
+  menWinnerName: string | null;
+  menWinnerSlug: string | null;
+  menWinnerTime: string | null;
+  womenWinnerName: string | null;
+  womenWinnerSlug: string | null;
+  womenWinnerTime: string | null;
+}
+
+export interface HomeRecordHighlight {
+  categoryKey: string;
+  categoryLabel: string;
+  menRunnerName: string | null;
+  menRunnerSlug: string | null;
+  menTimeFormatted: string | null;
+  menRaceName: string | null;
+  womenRunnerName: string | null;
+  womenRunnerSlug: string | null;
+  womenTimeFormatted: string | null;
+  womenRaceName: string | null;
+}
+
+export interface HomeOverview {
+  totalRaces: number;
+  totalRunners: number;
+  totalResults: number;
+  liveRaces: RaceSummary[];
+  recentResults: HomeRecentRace[];
+  upcomingRaces: RaceSummary[];
+  recordHighlights: HomeRecordHighlight[];
+}

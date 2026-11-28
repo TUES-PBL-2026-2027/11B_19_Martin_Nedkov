@@ -7,11 +7,13 @@ import type {
   CreateRacePayload,
   DataQualityAudit,
   DiscoveryResponse,
+  HomeOverview,
   ImportCsvResponse,
   LeaderboardEntry,
   LiveStanding,
   RaceDetail,
   RaceSummary,
+  RankingsResponse,
   RunnerDirectoryPage,
   RunnerProfile,
   RunnerSummary,
@@ -481,5 +483,23 @@ export const api = {
 
   getDataQualityAudit(): Promise<DataQualityAudit> {
     return request<DataQualityAudit>('/api/sync/audit');
+  },
+
+  getHomeOverview(): Promise<HomeOverview> {
+    return request<HomeOverview>('/api/home');
+  },
+
+  getRankings(params: {
+    category: string;
+    gender: string;
+    year?: number;
+    limit?: number;
+  }): Promise<RankingsResponse> {
+    const search = new URLSearchParams();
+    search.set('category', params.category);
+    search.set('gender', params.gender);
+    if (params.year !== undefined) search.set('year', String(params.year));
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    return request<RankingsResponse>(`/api/rankings?${search.toString()}`);
   },
 };

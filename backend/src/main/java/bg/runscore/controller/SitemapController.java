@@ -95,6 +95,8 @@ public class SitemapController {
         sb.append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
 
         appendUrl(sb, cleanBase + "/", today, "daily", "1.0");
+        appendUrl(sb, cleanBase + "/races", today, "daily", "0.9");
+        appendUrl(sb, cleanBase + "/rankings", today, "daily", "0.9");
         appendUrl(sb, cleanBase + "/runners", today, "daily", "0.9");
 
         for (SitemapEntry entry : raceEntries) {

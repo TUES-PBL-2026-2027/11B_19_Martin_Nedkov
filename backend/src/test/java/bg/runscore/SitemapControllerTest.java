@@ -24,6 +24,8 @@ class SitemapControllerTest {
         assertThat(xml)
                 .startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
                 .contains("<loc>https://runscore-bg.vercel.app/</loc>")
+                .contains("<loc>https://runscore-bg.vercel.app/races</loc>")
+                .contains("<loc>https://runscore-bg.vercel.app/rankings</loc>")
                 .contains("<loc>https://runscore-bg.vercel.app/runners</loc>")
                 .contains("<loc>https://runscore-bg.vercel.app/races/sofia-marathon-2026</loc>")
                 .contains("<lastmod>2026-10-11</lastmod>")

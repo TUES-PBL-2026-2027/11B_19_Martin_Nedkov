@@ -378,6 +378,8 @@ erDiagram
 | Group | Method | Endpoint | Auth | Description |
 |---|---|---|---|---|
 | **Health** | `GET` | `/api/health` | Public | Database connectivity, race count & server timestamp |
+| **Home** | `GET` | `/api/home` | Public | Results hub totals, live races, recent results with winners, upcoming starts & distance leaders |
+| **Rankings** | `GET` | `/api/rankings?category=&gender=&year=&limit=` | Public | Deduplicated fastest official finishes across 5K, 10K, Half, Marathon, 50K & 100K |
 | **Auth** | `POST` | `/api/auth/register` | Public | Register account (PBKDF2 hash), issue JWT & send 6-digit email verification code |
 | **Auth** | `POST` | `/api/auth/login` | Public | Authenticate with email/password and return signed JWT + profile metadata |
 | **Auth** | `GET` | `/api/auth/me` | Bearer JWT | Return current authenticated user, verification status & claimed runner |
