@@ -189,8 +189,20 @@ public class PostgresSyncRepository implements SyncRepository {
         return jdbcClient.sql(SOURCE_SELECT + """
                         WHERE r.status = 'completed'
                           AND ss.provider_key IN ('my-raceresult', 'mylaps-sporthive', 'pdf-url', 'race-tracking')
-                        ORDER BY r.start_date DESC
-                        LIMIT 120
+                          AND EXISTS (
+                              SELECT 1
+                              FROM results res
+                              JOIN runners run ON run.id = res.runner_id
+                              WHERE res.race_distance_id = rd.id
+                                AND (run.nationality IS NULL OR run.nationality = '')
+                          )
+                        ORDER BY
+                            CASE
+                                WHEN r.slug LIKE 'bgmajor%' OR r.slug LIKE 'sh%' THEN 0
+                                WHEN r.slug LIKE 'rt%' THEN 1
+                                ELSE 2
+                            END ASC,
+                            r.start_date DESC
                         """)
                 .query(this::mapSource)
                 .list();

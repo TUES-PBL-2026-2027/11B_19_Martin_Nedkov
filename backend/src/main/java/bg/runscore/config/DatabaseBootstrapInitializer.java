@@ -254,20 +254,36 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                       AND table_name = 'runners'
                       AND column_name = 'nationality'
                     """);
-            long taggedNationalityCount = hasNationalityColumn > 0L
-                    ? queryCount(stmt, "SELECT COUNT(*) FROM runners WHERE nationality IS NOT NULL")
-                    : 200L;
-            boolean needsNationalityBackfill = raceCount > 8L && taggedNationalityCount < 200L;
+            long untaggedMajorRunners = hasNationalityColumn > 0L
+                    ? queryCount(stmt, """
+                            SELECT COUNT(DISTINCT run.id)
+                            FROM runners run
+                            JOIN results res ON res.runner_id = run.id
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            JOIN races r ON r.id = rd.race_id
+                            WHERE (run.nationality IS NULL OR run.nationality = '')
+                              AND (r.slug LIKE 'bgmajor%' OR r.slug LIKE 'sh%')
+                            """)
+                    : 0L;
+            boolean needsNationalityBackfill = untaggedMajorRunners > 0L;
 
             if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L
                     || raceTrackingCount == 0L || sporthiveCount == 0L
                     || timedUltraCount == 0L || emptyCompletedRtbg > 0L || emptyCompletedTs > 0L
                     || emptyCompletedTrailseries > 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={}, emptyTs={}, emptyTrailseries={})...",
-                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg, emptyCompletedTs, emptyCompletedTrailseries);
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={}, emptyTs={}, emptyTrailseries={}, untaggedMajor={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg, emptyCompletedTs, emptyCompletedTrailseries, untaggedMajorRunners);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
+                        if (emptyCompletedSynced > 0L) {
+                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
+                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
+                        }
+                        if (needsNationalityBackfill) {
+                            int natProcessed = syncOrchestratorService.backfillRunnerNationalities();
+                            log.info("Background runner nationality backfill complete: {} records processed.", natProcessed);
+                        }
                         if (emptyCompletedTrailseries > 0L) {
                             var archiveSummary = raceDiscoveryService.backfillArchive(4, 30, true, "scheduled");
                             log.info("Background archive rediscovery complete: {} races, {} finishers.",
@@ -277,14 +293,6 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                             log.info("Background race discovery complete: {} races, {} finishers.",
                                     summary.racesDiscovered(), summary.finishersImported());
                         }
-                        if (emptyCompletedSynced > 0L) {
-                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
-                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
-                        }
-                        if (needsNationalityBackfill) {
-                            int natProcessed = syncOrchestratorService.backfillRunnerNationalities();
-                            log.info("Background runner nationality backfill complete: {} records processed.", natProcessed);
-                        }
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     } catch (Exception ex) {
@@ -292,8 +300,8 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                     }
                 });
             } else if (emptyCompletedSynced > 0L || needsNationalityBackfill) {
-                log.info("Scheduling async auto-resync/nationality backfill (emptyCompleted={}, taggedNationalities={})...",
-                        emptyCompletedSynced, taggedNationalityCount);
+                log.info("Scheduling async auto-resync/nationality backfill (emptyCompleted={}, untaggedMajorRunners={})...",
+                        emptyCompletedSynced, untaggedMajorRunners);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
