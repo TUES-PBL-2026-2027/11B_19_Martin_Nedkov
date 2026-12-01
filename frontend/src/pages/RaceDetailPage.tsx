@@ -350,24 +350,13 @@ export function RaceDetailPage() {
                     <Link
                       key={ed.id}
                       to={`/races/${ed.slug}`}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      className={`inline-flex shrink-0 items-center rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                         isCurrent
                           ? 'bg-neutral-900 text-white'
                           : 'border border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-300 hover:bg-white'
                       }`}
                     >
                       <span className="font-mono-time">{label}</span>
-                      {ed.finishersCount > 0 && (
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 font-mono-time text-[10px] ${
-                            isCurrent
-                              ? 'bg-white/15 text-white'
-                              : 'bg-neutral-200/70 text-neutral-600'
-                          }`}
-                        >
-                          {ed.finishersCount}
-                        </span>
-                      )}
                     </Link>
                   );
                 })}

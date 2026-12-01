@@ -1,40 +1,48 @@
 import { Check, Contrast, Monitor, Moon, Sun } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTheme, type ThemePreference } from '../context/ThemeContext';
 
 const THEME_OPTIONS: Array<{
   key: ThemePreference;
   label: string;
   description: string;
-  swatchClass: string;
+  swatchStyle: CSSProperties;
+  iconColor: string;
   Icon: typeof Sun;
 }> = [
   {
     key: 'light',
     label: 'Light',
     description: 'Crisp daylight scoreboard',
-    swatchClass: 'bg-[#F5F6F8] ring-1 ring-neutral-300',
+    swatchStyle: { backgroundColor: '#F5F6F8', border: '1px solid #D1D5DB' },
+    iconColor: '#374151',
     Icon: Sun,
   },
   {
     key: 'dark',
     label: 'Dark',
     description: 'Charcoal slate surface',
-    swatchClass: 'bg-[#171A21] ring-1 ring-neutral-500',
+    swatchStyle: { backgroundColor: '#171A21', border: '1px solid #4B5563' },
+    iconColor: '#E5E7EB',
     Icon: Moon,
   },
   {
     key: 'black',
     label: 'Pitch Black',
     description: 'True OLED pure black',
-    swatchClass: 'bg-black ring-1 ring-neutral-500',
+    swatchStyle: { backgroundColor: '#000000', border: '1px solid #4B5563' },
+    iconColor: '#E5E7EB',
     Icon: Contrast,
   },
   {
     key: 'system',
     label: 'System',
     description: 'Match device setting',
-    swatchClass: 'bg-gradient-to-br from-[#F5F6F8] 50% to-[#171A21] 50% ring-1 ring-neutral-400',
+    swatchStyle: {
+      background: 'linear-gradient(135deg, #F5F6F8 50%, #171A21 50%)',
+      border: '1px solid #6B7280',
+    },
+    iconColor: '#FC4C02',
     Icon: Monitor,
   },
 ];
@@ -99,7 +107,7 @@ export function ThemeSwitcher() {
             Appearance
           </div>
           <div className="space-y-0.5">
-            {THEME_OPTIONS.map(({ key, label, description, swatchClass, Icon }) => {
+            {THEME_OPTIONS.map(({ key, label, description, swatchStyle, iconColor, Icon }) => {
               const selected = preference === key;
               return (
                 <button
@@ -117,17 +125,10 @@ export function ThemeSwitcher() {
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${swatchClass}`}
+                      style={swatchStyle}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
                     >
-                      <Icon
-                        className={`h-3.5 w-3.5 ${
-                          key === 'light'
-                            ? 'text-neutral-700'
-                            : key === 'system'
-                              ? 'text-[#FC4C02]'
-                              : 'text-neutral-200'
-                        }`}
-                      />
+                      <Icon style={{ color: iconColor }} className="h-3.5 w-3.5" />
                     </span>
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-neutral-900">{label}</div>
