@@ -47,8 +47,8 @@ export function App() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <span>
                 {IS_COMMERCIAL
-                  ? 'RunHub Bulgaria — Official race results aggregated from public & partner timing platforms with attribution.'
-                  : 'RunHub Bulgaria — Non-commercial educational & community project aggregating public race results with attribution.'}
+                  ? 'RunHub Bulgaria — Official race results linked to their original organizers.'
+                  : 'RunHub Bulgaria — Non-commercial community project. Official results linked to their original organizers.'}
               </span>
               <div className="flex flex-wrap items-center gap-4">
                 <Link to="/privacy" className="font-semibold text-neutral-700 hover:text-[#FC4C02]">
