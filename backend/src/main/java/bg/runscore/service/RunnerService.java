@@ -25,6 +25,9 @@ import bg.runscore.dto.RunnerSummaryDto;
 import bg.runscore.dto.UpdateRunnerProfileRequest;
 import bg.runscore.repository.RunnerRepository;
 import bg.runscore.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,12 +40,26 @@ import java.util.UUID;
 @Service
 public class RunnerService {
 
+    private static final Logger log = LoggerFactory.getLogger(RunnerService.class);
+
     private final RunnerRepository runnerRepository;
     private final UserRepository userRepository;
+    private final EmailNotificationService emailNotificationService;
+    private final String privacyNotifyEmail;
+    private final String adminEmails;
 
-    public RunnerService(RunnerRepository runnerRepository, UserRepository userRepository) {
+    public RunnerService(
+            RunnerRepository runnerRepository,
+            UserRepository userRepository,
+            EmailNotificationService emailNotificationService,
+            @Value("${app.mail.privacy-notify-email:}") String privacyNotifyEmail,
+            @Value("${app.auth.admin-emails:}") String adminEmails
+    ) {
         this.runnerRepository = runnerRepository;
         this.userRepository = userRepository;
+        this.emailNotificationService = emailNotificationService;
+        this.privacyNotifyEmail = privacyNotifyEmail;
+        this.adminEmails = adminEmails;
     }
 
     private void requireVerifiedEmail(AuthenticatedUser actor) {
@@ -306,7 +323,36 @@ public class RunnerService {
                 normalizedEmail,
                 blankToNull(request.reason())
         );
-        return runnerRepository.findPrivacyRemovalRequestById(requestId).orElseThrow();
+        PrivacyRemovalRequestDto saved = runnerRepository.findPrivacyRemovalRequestById(requestId).orElseThrow();
+        notifyAdminOfPrivacyRequest(saved);
+        return saved;
+    }
+
+    private void notifyAdminOfPrivacyRequest(PrivacyRemovalRequestDto saved) {
+        String targetEmail = resolvePrivacyNotifyEmail(privacyNotifyEmail, adminEmails);
+        if (targetEmail == null || !emailNotificationService.isConfigured()) {
+            return;
+        }
+        try {
+            emailNotificationService.sendPrivacyRemovalNotification(targetEmail, saved);
+        } catch (Exception ex) {
+            log.warn("Failed to send GDPR removal notification email for {}: {}", saved.runnerSlug(), ex.getMessage());
+        }
+    }
+
+    private static String resolvePrivacyNotifyEmail(String configuredEmail, String adminEmails) {
+        if (configuredEmail != null && !configuredEmail.isBlank()) {
+            return configuredEmail.trim();
+        }
+        if (adminEmails != null && !adminEmails.isBlank()) {
+            for (String candidate : adminEmails.split("[,;]")) {
+                String trimmed = candidate.trim();
+                if (!trimmed.isEmpty()) {
+                    return trimmed;
+                }
+            }
+        }
+        return null;
     }
 
     public List<PrivacyRemovalRequestDto> listPrivacyRemovalRequests(String status) {

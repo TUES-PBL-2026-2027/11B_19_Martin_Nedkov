@@ -1,5 +1,6 @@
 package bg.runscore.service;
 
+import bg.runscore.dto.PrivacyRemovalRequestDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -125,6 +126,51 @@ public class EmailNotificationService {
                 + ",\n\nYour RunHub password reset code is: " + code
                 + "\n\nOr click here to reset your password: " + resetLink
                 + "\n\nThis code expires in 20 minutes.";
+
+        return send(toEmail, subject, html, text);
+    }
+
+    public boolean sendPrivacyRemovalNotification(String toEmail, PrivacyRemovalRequestDto request) {
+        String profileUrl = frontendUrl + "/runners/" + request.runnerSlug();
+        String reviewUrl = frontendUrl + "/timing";
+        String runnerName = request.runnerName() != null ? request.runnerName() : request.runnerSlug();
+        String reason = request.reason() != null && !request.reason().isBlank() ? request.reason().trim() : "—";
+
+        String subject = "GDPR Removal Request: " + runnerName + " — RunHub Bulgaria";
+        String html = """
+                <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #171717;">
+                  <div style="font-size: 18px; font-weight: 800; color: #FC4C02; margin-bottom: 12px;">RunHub Bulgaria</div>
+                  <h2 style="margin: 0 0 8px; font-size: 20px;">New GDPR Removal Request</h2>
+                  <p style="margin: 0 0 16px; font-size: 14px; color: #525252;">
+                    A visitor submitted an Art. 17 / Art. 21 data removal request on RunHub:
+                  </p>
+                  <div style="background: #F5F6F8; border: 1px solid #E5E5E5; border-radius: 12px; padding: 14px 16px; font-size: 13px; line-height: 1.6;">
+                    <div><strong>Runner profile:</strong> <a href="%s" style="color: #FC4C02; text-decoration: none;">%s</a></div>
+                    <div><strong>Requester name:</strong> %s</div>
+                    <div><strong>Contact email:</strong> %s</div>
+                    <div><strong>Reason:</strong> %s</div>
+                  </div>
+                  <p style="margin: 18px 0; text-align: center;">
+                    <a href="%s" style="display: inline-block; background: #FC4C02; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 14px; padding: 11px 22px; border-radius: 10px;">
+                      Review in GDPR Requests Tab
+                    </a>
+                  </p>
+                </div>
+                """.formatted(
+                escapeHtml(profileUrl),
+                escapeHtml(runnerName),
+                escapeHtml(request.requesterName()),
+                escapeHtml(request.requesterEmail()),
+                escapeHtml(reason),
+                escapeHtml(reviewUrl)
+        );
+
+        String text = "New GDPR Removal Request on RunHub Bulgaria\n\n"
+                + "Runner profile: " + runnerName + " (" + profileUrl + ")\n"
+                + "Requester name: " + request.requesterName() + "\n"
+                + "Contact email: " + request.requesterEmail() + "\n"
+                + "Reason: " + reason + "\n\n"
+                + "Review in Organizer Studio -> GDPR Requests: " + reviewUrl;
 
         return send(toEmail, subject, html, text);
     }
