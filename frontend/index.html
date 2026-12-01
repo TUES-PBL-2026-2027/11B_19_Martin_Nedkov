@@ -13,7 +13,7 @@
       name="keywords"
       content="RunHub, Bulgaria running, състезания по бягане, маратон София, резултати бягане, 5kmrun, Витоша 100, Пирин Ултра, трейл бягане България"
     />
-    <meta name="theme-color" content="#FC4C02" />
+    <meta name="theme-color" content="#0E1015" />
     <meta property="og:site_name" content="RunHub Bulgaria" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="RunHub Bulgaria — Running Races, Results &amp; Runner Profiles" />
@@ -38,11 +38,11 @@
       (function () {
         try {
           var pref = localStorage.getItem('runhub_theme');
-          var resolved = 'light';
+          var resolved = 'dark';
           if (pref === 'dark' || pref === 'black' || pref === 'light') {
             resolved = pref;
-          } else if (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            resolved = 'dark';
+          } else if (pref === 'system') {
+            resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           }
           document.documentElement.dataset.theme = resolved;
         } catch (e) {}

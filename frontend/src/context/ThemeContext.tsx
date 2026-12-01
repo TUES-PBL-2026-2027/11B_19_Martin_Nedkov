@@ -20,9 +20,9 @@ function isThemePreference(value: string | null): value is ThemePreference {
 function readStoredPreference(): ThemePreference {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return isThemePreference(raw) ? raw : 'light';
+    return isThemePreference(raw) ? raw : 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 
