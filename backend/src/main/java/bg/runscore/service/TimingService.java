@@ -26,8 +26,11 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -100,6 +103,16 @@ public class TimingService {
 
     @Transactional
     public ImportCsvResponse importParsedRows(String raceSlug, UUID raceDistanceId, List<ParsedResultRow> rows) {
+        return importParsedRows(raceSlug, raceDistanceId, rows, false);
+    }
+
+    @Transactional
+    public ImportCsvResponse importParsedRows(
+            String raceSlug,
+            UUID raceDistanceId,
+            List<ParsedResultRow> rows,
+            boolean replaceExisting
+    ) {
         RaceDistance distance = raceRepository.findDistanceById(raceDistanceId).orElse(null);
         BigDecimal distanceKm = distance != null ? distance.getDistanceKm() : null;
         String distanceLabel = distance != null ? distance.getLabel() : null;
@@ -149,6 +162,11 @@ public class TimingService {
             return new ImportCsvResponse(raceSlug, rows.size(), 0, 0);
         }
 
+        record ValidatedImportRow(ParsedResultRow row, Runner runner) {
+        }
+        List<ValidatedImportRow> validated = new ArrayList<>(rows.size());
+        Set<UUID> validRunnerIds = new LinkedHashSet<>();
+
         for (ParsedResultRow row : rows) {
             Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
             boolean plausible = isDistanceRanked
@@ -183,10 +201,30 @@ public class TimingService {
                 runnersCreated++;
             }
 
+            validated.add(new ValidatedImportRow(row, runner));
+            validRunnerIds.add(runner.getId());
+        }
+
+        if (replaceExisting && !validRunnerIds.isEmpty()) {
+            int existingCount = resultRepository.countResultsByDistance(raceDistanceId);
+            if (existingCount >= 20 && validRunnerIds.size() * 2 < existingCount) {
+                log.warn("[Reconcile] Skipping stale-result prune for {} ({}): incoming {} finishers is <50% of existing {} rows.",
+                        raceSlug, distanceLabel, validRunnerIds.size(), existingCount);
+            } else {
+                int removed = resultRepository.deleteResultsNotInRunnerSet(raceDistanceId, validRunnerIds);
+                if (removed > 0) {
+                    log.info("[Reconcile] Pruned {} stale/DSQ/DNF results from {} ({})",
+                            removed, raceSlug, distanceLabel);
+                }
+            }
+        }
+
+        for (ValidatedImportRow item : validated) {
+            ParsedResultRow row = item.row();
             Long finishTimeMs = row.finishTime() != null ? row.finishTime().toMillis() : null;
             resultRepository.upsertResult(
                     raceDistanceId,
-                    runner.getId(),
+                    item.runner().getId(),
                     row.bibNumber(),
                     row.status(),
                     finishTimeMs,

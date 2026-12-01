@@ -182,9 +182,16 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         String city = inferCity(displayName);
 
         String rrEventId = extractFirst(html, RRPUBLISH_ID_PATTERN);
-        List<DiscoveredRace.DiscoveredDistance> distances = (fetchContests && !rrEventId.isEmpty() && status == RaceStatus.COMPLETED)
+        List<DiscoveredRace.DiscoveredDistance> distances = (fetchContests && !rrEventId.isEmpty())
                 ? fetchRaceResultContests(rrEventId, displayName, surface)
                 : List.of();
+        if (status != RaceStatus.COMPLETED && !distances.isEmpty()) {
+            distances = distances.stream()
+                    .map(d -> new DiscoveredRace.DiscoveredDistance(
+                            d.label(), d.distanceKm(), d.elevationGainM(), null, null, d.rankingMode(), d.durationMinutes()
+                    ))
+                    .toList();
+        }
 
         if (distances.isEmpty()) {
             BigDecimal guessedKm = parseDistanceKm(displayName);

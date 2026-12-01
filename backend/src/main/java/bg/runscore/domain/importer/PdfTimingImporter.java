@@ -56,20 +56,21 @@ public class PdfTimingImporter implements TimingImporter {
     );
 
     private static final Pattern NON_FINISHER_LINE = Pattern.compile(
-            "(?:^|\\s)(?:DNS|DNF|DSQ|DQ|OVT)(?:$|\\s)",
-            Pattern.CASE_INSENSITIVE
+            "(?:^|\\s)(?:DNS|DNF|DSQ|DISQ|DISQUALIFIED|DQ|OVT|OOT|ДИСКВАЛИФИЦ\\S*)(?:$|\\s)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
+    private static final Pattern EXCEL_MM_SS_ZERO = Pattern.compile("^(1\\d|[2-5]\\d):([0-5]\\d):00$");
     // Structured MYLAPS / Sofia Marathon tabular row before Time:
     // e.g. "1 SHEDRACK KIPTOO KIMAIYO 5 Male KEN 1992" or "1 Marinela Nineva 2249 Female BUL"
     private static final Pattern MYLAPS_ROW_BEFORE_TIME = Pattern.compile(
-            "^\\d{1,5}\\.?\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s*(\\d{1,6})\\s+(Male|Female|M|F|W|М|Ж)\\b(?:\\s+[A-Z]{2,3})?(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+            "^(\\d{1,5})\\.?\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s*(\\d{1,6})(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}\\d])(Male|Female))\\b(?:\\s+[A-Z]{2,3})?(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            Pattern.UNICODE_CASE
     );
     // Structured Sofia 2023 10K row before Time:
-    // e.g. "1 3821 BUL Ivo Balabanov Male"
+    // e.g. "1 3821 BUL Ivo Balabanov Male" or "5 3891 BUL Stilian AleksandrovMale"
     private static final Pattern BIB_NAT_NAME_BEFORE_TIME = Pattern.compile(
-            "^\\d{1,5}\\.?\\s+(\\d{1,6})\\s+[A-Z]{2,3}\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s+(Male|Female|M|F|W|М|Ж)\\b(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+            "^(\\d{1,5})\\.?\\s+(\\d{1,6})\\s+[A-Z]{2,3}\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}])(Male|Female))\\b(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            Pattern.UNICODE_CASE
     );
 
     public List<ParsedResultRow> parsePdfBytes(byte[] pdfBytes) {
@@ -103,6 +104,9 @@ public class PdfTimingImporter implements TimingImporter {
         Gender sectionGender = Gender.OTHER;
 
         String[] lines = text.split("\\r?\\n");
+        boolean excelMmSsZero = detectExcelMmSsZeroFormat(lines);
+        RaceTime officialWinnerTime = null;
+
         for (String rawLine : lines) {
             String line = rawLine.replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
             if (line.length() < 8) {
@@ -136,6 +140,9 @@ public class PdfTimingImporter implements TimingImporter {
                 if (after.startsWith("/km") || after.startsWith("/км") || after.startsWith("min/km")) {
                     continue;
                 }
+                if (excelMmSsZero) {
+                    token = normalizeExcelTimeToken(token);
+                }
                 try {
                     RaceTime parsed = RaceTime.parse(token);
                     if (parsed.toMillis() > 0) {
@@ -149,18 +156,22 @@ public class PdfTimingImporter implements TimingImporter {
             if (foundTimes.isEmpty()) {
                 continue;
             }
-            // Prefer chip/net time if two finish times exist (gun + chip), otherwise first valid time
-            RaceTime finishTime = foundTimes.size() >= 2 ? foundTimes.get(foundTimes.size() - 1) : foundTimes.get(0);
 
             String beforeTime = firstTimeStart > 0 ? line.substring(0, firstTimeStart).trim() : line;
 
             // Fast-path 1: Official MYLAPS / Sofia Marathon tabular row ("Pos Name Bib Gender [NAT] [YoB]")
             Matcher mylapsMatcher = MYLAPS_ROW_BEFORE_TIME.matcher(beforeTime);
             if (mylapsMatcher.matches()) {
-                String mName = mylapsMatcher.group(1).replaceAll("\\s+", " ").trim();
-                String mBib = mylapsMatcher.group(2).trim();
-                Gender mGender = parseGender(mylapsMatcher.group(3));
-                Integer mBirthYear = mylapsMatcher.group(4) != null ? Integer.parseInt(mylapsMatcher.group(4)) : null;
+                Integer officialRank = parsePositiveInt(mylapsMatcher.group(1));
+                RaceTime finishTime = selectPdfFinishTime(foundTimes, officialRank, officialWinnerTime);
+                if (officialWinnerTime == null || (officialRank != null && officialRank == 1)) {
+                    officialWinnerTime = finishTime;
+                }
+                String mName = mylapsMatcher.group(2).replaceAll("\\s+", " ").trim();
+                String mBib = mylapsMatcher.group(3).trim();
+                String genderStr = mylapsMatcher.group(4) != null ? mylapsMatcher.group(4) : mylapsMatcher.group(5);
+                Gender mGender = parseGender(genderStr);
+                Integer mBirthYear = mylapsMatcher.group(6) != null ? Integer.parseInt(mylapsMatcher.group(6)) : null;
                 String norm = BulgarianTransliterator.normalizeName(mName);
                 if (!norm.isEmpty() && seenRunners.add(norm)) {
                     String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
@@ -172,10 +183,16 @@ public class PdfTimingImporter implements TimingImporter {
             // Fast-path 2: Official Sofia 2023 10K tabular row ("Pos Bib NAT Name Gender [YoB]")
             Matcher bibNatMatcher = BIB_NAT_NAME_BEFORE_TIME.matcher(beforeTime);
             if (bibNatMatcher.matches()) {
-                String mBib = bibNatMatcher.group(1).trim();
-                String mName = bibNatMatcher.group(2).replaceAll("\\s+", " ").trim();
-                Gender mGender = parseGender(bibNatMatcher.group(3));
-                Integer mBirthYear = bibNatMatcher.group(4) != null ? Integer.parseInt(bibNatMatcher.group(4)) : null;
+                Integer officialRank = parsePositiveInt(bibNatMatcher.group(1));
+                RaceTime finishTime = selectPdfFinishTime(foundTimes, officialRank, officialWinnerTime);
+                if (officialWinnerTime == null || (officialRank != null && officialRank == 1)) {
+                    officialWinnerTime = finishTime;
+                }
+                String mBib = bibNatMatcher.group(2).trim();
+                String mName = bibNatMatcher.group(3).replaceAll("\\s+", " ").trim();
+                String genderStr = bibNatMatcher.group(4) != null ? bibNatMatcher.group(4) : bibNatMatcher.group(5);
+                Gender mGender = parseGender(genderStr);
+                Integer mBirthYear = bibNatMatcher.group(6) != null ? Integer.parseInt(bibNatMatcher.group(6)) : null;
                 String norm = BulgarianTransliterator.normalizeName(mName);
                 if (!norm.isEmpty() && seenRunners.add(norm)) {
                     String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
@@ -185,6 +202,7 @@ public class PdfTimingImporter implements TimingImporter {
             }
 
             String bib = null;
+            Integer officialRank = null;
             String remainder = beforeTime;
 
             Matcher lm = LEADING_NUMBERS.matcher(beforeTime);
@@ -192,7 +210,13 @@ public class PdfTimingImporter implements TimingImporter {
                 String firstNum = lm.group(1);
                 String secondNum = lm.group(2);
                 remainder = lm.group(3).trim();
+                officialRank = parsePositiveInt(firstNum);
                 bib = secondNum != null ? secondNum : firstNum;
+            }
+
+            RaceTime finishTime = selectPdfFinishTime(foundTimes, officialRank, officialWinnerTime);
+            if (officialWinnerTime == null || (officialRank != null && officialRank == 1)) {
+                officialWinnerTime = finishTime;
             }
 
             // Extract birth year if present (preserve column boundary with '|')
@@ -253,6 +277,56 @@ public class PdfTimingImporter implements TimingImporter {
             );
         }
         return rows;
+    }
+
+    private RaceTime selectPdfFinishTime(
+            List<RaceTime> foundTimes,
+            Integer officialRank,
+            RaceTime officialWinnerTime
+    ) {
+        if (foundTimes.size() < 2) {
+            return foundTimes.get(0);
+        }
+        RaceTime gunTime = foundTimes.get(0);
+        RaceTime chipTime = foundTimes.get(foundTimes.size() - 1);
+        return ResultSanityValidator.selectReliableFinishTime(gunTime, chipTime, officialRank, officialWinnerTime);
+    }
+
+    private boolean detectExcelMmSsZeroFormat(String[] lines) {
+        int sampledTimeLines = 0;
+        int excelZeroLines = 0;
+        for (String rawLine : lines) {
+            String line = rawLine.replace('\u00A0', ' ').trim();
+            if (line.length() < 8) continue;
+            Matcher tm = TIME_TOKEN.matcher(line);
+            if (!tm.find()) continue;
+            sampledTimeLines++;
+            if (EXCEL_MM_SS_ZERO.matcher(tm.group(1)).matches()) {
+                excelZeroLines++;
+            }
+            if (sampledTimeLines >= 30) {
+                break;
+            }
+        }
+        return excelZeroLines >= 3 && excelZeroLines * 2 >= sampledTimeLines;
+    }
+
+    private String normalizeExcelTimeToken(String token) {
+        Matcher m = EXCEL_MM_SS_ZERO.matcher(token);
+        if (m.matches()) {
+            return "00:" + m.group(1) + ":" + m.group(2);
+        }
+        return token;
+    }
+
+    private Integer parsePositiveInt(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            int v = Integer.parseInt(raw.trim());
+            return v > 0 ? v : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private Gender parseGender(String token) {

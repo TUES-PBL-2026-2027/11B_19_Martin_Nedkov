@@ -10,9 +10,13 @@ import bg.runscore.domain.model.RaceSurface;
 import bg.runscore.dto.CourseRecordDto;
 import bg.runscore.dto.CreateRaceRequest;
 import bg.runscore.dto.RaceEditionDto;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -29,9 +33,11 @@ import java.util.UUID;
 public class PostgresRaceRepository implements RaceRepository {
 
     private final JdbcClient jdbcClient;
+    private final JdbcTemplate jdbcTemplate;
 
-    public PostgresRaceRepository(JdbcClient jdbcClient) {
+    public PostgresRaceRepository(JdbcClient jdbcClient, JdbcTemplate jdbcTemplate) {
         this.jdbcClient = jdbcClient;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -472,6 +478,45 @@ public class PostgresRaceRepository implements RaceRepository {
                     .query(UUID.class)
                     .single();
             distanceIds.put(dist.label(), distanceId);
+        }
+
+        boolean hasAuthoritativeFeeds = discovered.status() == RaceStatus.COMPLETED
+                && discovered.distances().stream().anyMatch(d -> d.feedSourceUrl() != null
+                        && (d.feedSourceUrl().contains("#contest=")
+                        || d.feedSourceUrl().contains("#dist=")
+                        || d.feedSourceUrl().contains("tracksport.live")));
+        if (hasAuthoritativeFeeds && !distanceIds.isEmpty()) {
+            boolean hasScopedFeed = discovered.distances().stream().anyMatch(d -> d.feedSourceUrl() != null
+                    && (d.feedSourceUrl().contains("#contest=") || d.feedSourceUrl().contains("#dist=")));
+            UUID[] activeIds = distanceIds.values().toArray(UUID[]::new);
+            jdbcTemplate.update((Connection conn) -> {
+                String sql = hasScopedFeed
+                        ? """
+                          DELETE FROM race_distances rd
+                          WHERE rd.race_id = ?
+                            AND NOT (rd.id = ANY(?))
+                            AND (
+                                NOT EXISTS (SELECT 1 FROM sync_sources ss WHERE ss.race_distance_id = rd.id)
+                                OR EXISTS (
+                                    SELECT 1 FROM sync_sources ss
+                                    WHERE ss.race_distance_id = rd.id
+                                      AND COALESCE(ss.source_url, '') NOT LIKE '%#contest=%'
+                                      AND COALESCE(ss.source_url, '') NOT LIKE '%#dist=%'
+                                )
+                            )
+                          """
+                        : """
+                          DELETE FROM race_distances rd
+                          WHERE rd.race_id = ?
+                            AND NOT (rd.id = ANY(?))
+                            AND NOT EXISTS (SELECT 1 FROM sync_sources ss WHERE ss.race_distance_id = rd.id)
+                          """;
+                PreparedStatement ps = conn.prepareStatement(sql);
+                ps.setObject(1, raceId);
+                Array arr = conn.createArrayOf("uuid", activeIds);
+                ps.setArray(2, arr);
+                return ps;
+            });
         }
         return distanceIds;
     }

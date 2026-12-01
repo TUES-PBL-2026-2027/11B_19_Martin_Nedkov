@@ -173,4 +173,98 @@ class SporthiveAndPdfImportTest {
                 new java.math.BigDecimal("21.1"), Gender.M, bg.runscore.domain.model.RaceTime.parse("01:04:35")
         )).isTrue();
     }
+
+    @Test
+    void pdfTimingImporterFixesChipAnomaliesExcelMmSsZeroAndStuckGender() {
+        PdfTimingImporter importer = new PdfTimingImporter();
+
+        // 1. Sofia 2023 Half Marathon corrupted chip time (#15 01:19:27 gun / 01:03:39 chip)
+        String sofia2023Half = """
+                position name bib gender nat gunTime chipTime
+                1 Albert Tonui 2472 Male KEN 01:05:36 01:05:36
+                15 Кольо Сърдъмов 1856 Male BUL 01:19:27 01:03:39
+                16 Nikolay Demerdzhiev 1848 Male BUL 01:19:46 01:19:41
+                """;
+        List<ParsedResultRow> halfRows = importer.parseExtractedText(sofia2023Half);
+        assertThat(halfRows).hasSize(3);
+        assertThat(halfRows.get(1).fullName()).isEqualTo("Кольо Сърдъмов");
+        assertThat(halfRows.get(1).finishTime().formatClock()).isEqualTo("01:19:27");
+        assertThat(halfRows.get(2).finishTime().formatClock()).isEqualTo("01:19:41");
+
+        // 2. Sofia 2024 10K Excel MM:SS:00 format + 1h+ HH:MM:SS
+        String sofia2024_10k = """
+                position name bib gender nat YoB gunTime chipTime
+                1 Ivo Balabanov 3815 Male BUL 1997 30:12:00 30:12:00
+                2 Stoyan Vladkov 5218 Male BUL 1991 31:04:00 31:04:00
+                3 Martin Balabanov 6293 Male BUL 2002 32:06:00 32:06:00
+                4 Nikolay Nachev 5477 Male BUL 1998 32:27:00 32:26:00
+                500 Ivan Petrov 4001 Male BUL 1990 01:02:15 01:01:50
+                """;
+        List<ParsedResultRow> tenKRows = importer.parseExtractedText(sofia2024_10k);
+        assertThat(tenKRows).hasSize(5);
+        assertThat(tenKRows.get(0).finishTime().formatClock()).isEqualTo("00:30:12");
+        assertThat(tenKRows.get(3).finishTime().formatClock()).isEqualTo("00:32:26");
+        assertThat(tenKRows.get(4).finishTime().formatClock()).isEqualTo("01:01:50");
+
+        // 3. Sofia 2023 10K stuck "NameMale" without space
+        String sofia2023_10k = """
+                position overall name bib gender nat bornIn
+                1 3821 BUL Ivo Balabanov Male 00:32:01 00:32:00
+                5 3891 BUL Stilian AleksandrovMale 00:36:54 00:36:53
+                """;
+        List<ParsedResultRow> stuckRows = importer.parseExtractedText(sofia2023_10k);
+        assertThat(stuckRows).hasSize(2);
+        assertThat(stuckRows.get(1).fullName()).isEqualTo("Stilian Aleksandrov");
+        assertThat(stuckRows.get(1).bibNumber()).isEqualTo("3891");
+        assertThat(stuckRows.get(1).gender()).isEqualTo(Gender.M);
+        assertThat(stuckRows.get(1).finishTime().formatClock()).isEqualTo("00:36:53");
+    }
+
+    @Test
+    void sporthiveSkipsDnfAndNonPositivePositionAndAppliesChipGuard() throws Exception {
+        SporthiveFeedProvider provider = new SporthiveFeedProvider(new com.fasterxml.jackson.databind.ObjectMapper());
+        String json = """
+                {
+                  "content": [
+                    {
+                      "name": "Leader Runner",
+                      "bib": "10",
+                      "gender": "M",
+                      "overallPosition": 1,
+                      "gunTimeOfParticipant": "01:05:00.000",
+                      "chipTimeOfParticipant": "01:05:00.000"
+                    },
+                    {
+                      "name": "Glitch Chip",
+                      "bib": "11",
+                      "gender": "M",
+                      "overallPosition": 2,
+                      "gunTimeOfParticipant": "01:20:00.000",
+                      "chipTimeOfParticipant": "01:04:00.000"
+                    },
+                    {
+                      "name": "Did Not Finish",
+                      "bib": "12",
+                      "gender": "F",
+                      "dnf": true,
+                      "overallPosition": 3,
+                      "gunTimeOfParticipant": "00:30:00.000",
+                      "chipTimeOfParticipant": "00:30:00.000"
+                    },
+                    {
+                      "name": "Zero Pos",
+                      "bib": "13",
+                      "gender": "M",
+                      "overallPosition": 0,
+                      "gunTimeOfParticipant": "01:10:00.000",
+                      "chipTimeOfParticipant": "01:10:00.000"
+                    }
+                  ]
+                }
+                """;
+        List<ParsedResultRow> rows = provider.parseParticipantsPage(json);
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(1).fullName()).isEqualTo("Glitch Chip");
+        assertThat(rows.get(1).finishTime().formatClock()).isEqualTo("01:20:00");
+    }
 }

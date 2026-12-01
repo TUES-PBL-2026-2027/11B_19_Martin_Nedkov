@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 public class TrailSeriesFeedProvider implements TimingFeedProvider {
 
     private static final Pattern TR_OR_HEADING_PATTERN = Pattern.compile(
-            "<tr[^>]*>(.*?)</tr>|<h[2-5][^>]*>(.*?)</h[2-5]>|<p[^>]*>\\s*<strong[^>]*>(.*?)</strong>\\s*</p>",
+            "<tr[^>]*>(.*?)</tr>|<h[2-5][^>]*>(.*?)</h[2-5]>|<p[^>]*>\\s*<strong[^>]*>(.*?)</strong>\\s*</p>|<summary[^>]*>(.*?)</summary>",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
     private static final Pattern CELL_PATTERN = Pattern.compile("<t[dh][^>]*>(.*?)</t[dh]>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
@@ -118,11 +118,14 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
 
         BigDecimal currentDistanceKm = null;
         Gender currentGender = Gender.OTHER;
+        int headerTimeIdx = -1;
+        int headerPaceOffsetFromEnd = -1;
 
         Matcher matcher = TR_OR_HEADING_PATTERN.matcher(html);
         while (matcher.find()) {
             String trInner = matcher.group(1);
-            String headingInner = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+            String headingInner = matcher.group(2) != null ? matcher.group(2)
+                    : (matcher.group(3) != null ? matcher.group(3) : matcher.group(4));
             if (headingInner != null) {
                 String headingText = headingInner.replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
                 String upperHeading = headingText.toUpperCase();
@@ -131,6 +134,8 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
                         || upperHeading.contains("MEN") || upperHeading.contains("WOMEN"))) {
                     currentDistanceKm = new BigDecimal(hm.group(1).replace(',', '.'));
                     currentGender = inferGender(upperHeading);
+                    headerTimeIdx = -1;
+                    headerPaceOffsetFromEnd = -1;
                 }
                 continue;
             }
@@ -149,6 +154,16 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
             if (isSectionHeader) {
                 currentDistanceKm = new BigDecimal(distMatcher.group(1).replace(',', '.'));
                 currentGender = inferGender(upper);
+                headerTimeIdx = -1;
+                headerPaceOffsetFromEnd = -1;
+                continue;
+            }
+
+            // Detect table header row ("Място | Бегач | № | Време | Изоставане | мин/км")
+            if (isTableHeaderRow(cells)) {
+                headerTimeIdx = findHeaderColumnIndex(cells, "време", "time", "финал", "finish", "резултат");
+                int paceIdx = findHeaderColumnIndex(cells, "мин/км", "min/km", "pace", "темпо");
+                headerPaceOffsetFromEnd = paceIdx >= 0 ? (cells.size() - paceIdx) : -1;
                 continue;
             }
 
@@ -180,11 +195,22 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
                 continue;
             }
 
+            int resolvedPaceIdx = headerPaceOffsetFromEnd > 0 ? (cells.size() - headerPaceOffsetFromEnd) : -1;
             int timeIdx = -1;
-            for (int i = cells.size() - 1; i >= 0; i--) {
-                if (TIME_PATTERN.matcher(cells.get(i)).matches()) {
-                    timeIdx = i;
-                    break;
+            if (headerTimeIdx >= 0 && headerTimeIdx < cells.size()
+                    && headerTimeIdx != resolvedPaceIdx
+                    && TIME_PATTERN.matcher(cells.get(headerTimeIdx)).matches()) {
+                timeIdx = headerTimeIdx;
+            }
+            if (timeIdx < 0) {
+                for (int i = cells.size() - 1; i >= 0; i--) {
+                    if (i == resolvedPaceIdx) {
+                        continue;
+                    }
+                    if (TIME_PATTERN.matcher(cells.get(i)).matches()) {
+                        timeIdx = i;
+                        break;
+                    }
                 }
             }
             if (timeIdx < 2) {
@@ -214,13 +240,31 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
             String fullName;
             String club = null;
             if (nameAndTeam.size() >= 3) {
-                fullName = (nameAndTeam.get(0) + " " + nameAndTeam.get(1)).trim();
-                String maybeClub = nameAndTeam.get(2).trim();
-                if (!maybeClub.isEmpty() && !"-".equals(maybeClub)) {
-                    club = maybeClub;
+                String firstCell = nameAndTeam.get(0).trim();
+                String secondCell = nameAndTeam.get(1).trim();
+                if (firstCell.contains(" ")) {
+                    fullName = firstCell;
+                    if (!secondCell.isEmpty() && !"-".equals(secondCell)) {
+                        club = secondCell;
+                    }
+                } else {
+                    fullName = (firstCell + " " + secondCell).trim();
+                    String maybeClub = nameAndTeam.get(2).trim();
+                    if (!maybeClub.isEmpty() && !"-".equals(maybeClub)) {
+                        club = maybeClub;
+                    }
                 }
             } else if (nameAndTeam.size() == 2) {
-                fullName = (nameAndTeam.get(0) + " " + nameAndTeam.get(1)).trim();
+                String firstCell = nameAndTeam.get(0).trim();
+                String secondCell = nameAndTeam.get(1).trim();
+                if (firstCell.contains(" ")) {
+                    fullName = firstCell;
+                    if (!secondCell.isEmpty() && !"-".equals(secondCell)) {
+                        club = secondCell;
+                    }
+                } else {
+                    fullName = (firstCell + " " + secondCell).trim();
+                }
             } else if (nameAndTeam.size() == 1) {
                 fullName = nameAndTeam.get(0).trim();
             } else {
@@ -266,6 +310,31 @@ public class TrailSeriesFeedProvider implements TimingFeedProvider {
             }
         }
         return null;
+    }
+
+    private boolean isTableHeaderRow(List<String> cells) {
+        int hits = 0;
+        for (String c : cells) {
+            String lower = c.toLowerCase();
+            if (lower.equals("място") || lower.equals("бегач") || lower.equals("време")
+                    || lower.equals("мин/км") || lower.equals("изоставане")
+                    || lower.equals("time") || lower.equals("min/km") || lower.equals("pace")
+                    || lower.equals("rank") || lower.equals("name")) {
+                hits++;
+            }
+        }
+        return hits >= 2;
+    }
+
+    private int findHeaderColumnIndex(List<String> cells, String... needles) {
+        for (String needle : needles) {
+            for (int i = 0; i < cells.size(); i++) {
+                if (cells.get(i).toLowerCase().contains(needle)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private Gender inferGender(String upper) {

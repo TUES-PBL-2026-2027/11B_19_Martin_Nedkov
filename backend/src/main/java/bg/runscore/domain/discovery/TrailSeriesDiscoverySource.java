@@ -47,7 +47,7 @@ public class TrailSeriesDiscoverySource implements RaceDiscoverySource {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern SECTION_DIST_PATTERN = Pattern.compile(
-            "(\\d+(?:[.,]\\d+)?)\\s*(?:KM|КМ)\\s+(?:МЪЖЕ|ЖЕНИ|MEN|WOMEN)",
+            "(\\d+(?:[.,]\\d+)?)\\s*(?:KM|КМ)\\s*[-–—:]?\\s*(?:МЪЖЕ|ЖЕНИ|MEN|WOMEN)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
 

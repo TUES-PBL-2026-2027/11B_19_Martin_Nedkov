@@ -24,7 +24,10 @@ public class DataQualityAuditService {
 
     public DataQualityAuditDto runAudit() {
         List<AuditIssueDto> fastPace = findTooFastWinnerPaces();
-        List<AuditIssueDto> mixedSpread = findMixedDistanceSpread();
+        List<AuditIssueDto> mixedSpread = new ArrayList<>();
+        mixedSpread.addAll(findMixedDistanceSpread());
+        mixedSpread.addAll(findWinnerGapOutliers());
+        mixedSpread.addAll(findDuplicateDistanceTabs());
         List<AuditIssueDto> slowPace = findTooSlowWinnerPaces();
         List<AuditIssueDto> emptyCompleted = findEmptyCompletedRaces();
         List<AuditIssueDto> duplicates = findDuplicateSameDayEditions();
@@ -144,6 +147,108 @@ public class DataQualityAuditService {
                                 + " · F #1: " + nonNull(rs.getString("f1"))
                                 + " · Median: " + nonNull(rs.getString("med"))
                                 + " (" + rs.getBigDecimal("med_ratio") + "x)"
+                ))
+                .list();
+    }
+
+    private List<AuditIssueDto> findWinnerGapOutliers() {
+        return jdbcClient.sql("""
+                        WITH ranked AS (
+                            SELECT ra.slug, ra.name, ra.surface, rd.id AS distance_id, rd.label,
+                                   res.finish_time_ms,
+                                   run.gender,
+                                   ROW_NUMBER() OVER (PARTITION BY rd.id ORDER BY res.finish_time_ms ASC) AS rn,
+                                   ROW_NUMBER() OVER (PARTITION BY rd.id, run.gender ORDER BY res.finish_time_ms ASC) AS g_rn,
+                                   COUNT(*) OVER (PARTITION BY rd.id)::INTEGER AS total_fin,
+                                   COUNT(*) FILTER (WHERE run.gender = 'F') OVER (PARTITION BY rd.id)::INTEGER AS f_fin
+                            FROM results res
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            JOIN races ra ON ra.id = rd.race_id
+                            JOIN runners run ON run.id = res.runner_id
+                            WHERE COALESCE(rd.ranking_mode, 'time') = 'time'
+                              AND res.status = 'finished'
+                              AND res.finish_time_ms IS NOT NULL
+                              AND res.finish_time_ms > 0
+                        ),
+                        agg AS (
+                            SELECT slug, name, surface, distance_id, label,
+                                   MAX(total_fin) AS finishers,
+                                   MAX(f_fin) AS f_finishers,
+                                   MIN(finish_time_ms) FILTER (WHERE rn = 1) AS m1,
+                                   MIN(finish_time_ms) FILTER (WHERE rn = 2) AS m2,
+                                   MIN(finish_time_ms) FILTER (WHERE gender = 'F' AND g_rn = 1) AS f1,
+                                   MIN(finish_time_ms) FILTER (WHERE gender = 'F' AND g_rn = 2) AS f2
+                            FROM ranked
+                            GROUP BY slug, name, surface, distance_id, label
+                        )
+                        SELECT slug, name, surface, label, finishers,
+                               CASE
+                                   WHEN f_finishers >= 10 AND f1 IS NOT NULL AND f2 IS NOT NULL AND f1::numeric / f2 < 0.78 THEN
+                                       'Women #1 outlier: ' || format_duration_ms(f1) || ' vs #2 ' || format_duration_ms(f2)
+                                       || ' (' || ROUND(f1::numeric / f2, 2) || 'x)'
+                                   ELSE
+                                       'Overall #1 outlier: ' || format_duration_ms(m1) || ' vs #2 ' || format_duration_ms(m2)
+                                       || ' (' || ROUND(m1::numeric / m2, 2) || 'x)'
+                               END AS detail
+                        FROM agg
+                        WHERE (finishers >= 15 AND m1 IS NOT NULL AND m2 IS NOT NULL AND m1::numeric / m2 < 0.78)
+                           OR (f_finishers >= 10 AND f1 IS NOT NULL AND f2 IS NOT NULL AND f1::numeric / f2 < 0.78)
+                        ORDER BY LEAST(
+                            COALESCE(m1::numeric / NULLIF(m2, 0), 1),
+                            COALESCE(f1::numeric / NULLIF(f2, 0), 1)
+                        ) ASC
+                        LIMIT 30
+                        """)
+                .query((rs, rowNum) -> new AuditIssueDto(
+                        "winner_outlier",
+                        "high",
+                        rs.getString("slug"),
+                        rs.getString("name"),
+                        rs.getString("label"),
+                        rs.getString("surface"),
+                        rs.getInt("finishers"),
+                        rs.getString("detail")
+                ))
+                .list();
+    }
+
+    private List<AuditIssueDto> findDuplicateDistanceTabs() {
+        return jdbcClient.sql("""
+                        WITH dist_stats AS (
+                            SELECT ra.id AS race_id, ra.slug, ra.name, ra.surface,
+                                   rd.id AS distance_id, rd.label,
+                                   COUNT(*)::INTEGER AS finishers,
+                                   MIN(res.finish_time_ms) AS min_ms
+                            FROM results res
+                            JOIN race_distances rd ON rd.id = res.race_distance_id
+                            JOIN races ra ON ra.id = rd.race_id
+                            WHERE COALESCE(rd.ranking_mode, 'time') = 'time'
+                              AND res.status = 'finished'
+                              AND res.finish_time_ms IS NOT NULL
+                            GROUP BY ra.id, ra.slug, ra.name, ra.surface, rd.id, rd.label
+                            HAVING COUNT(*) >= 5
+                        )
+                        SELECT a.slug, a.name, a.surface,
+                               a.label || ' == ' || b.label AS label,
+                               a.finishers,
+                               'Identical ' || a.finishers || ' finishers & #1 ' || format_duration_ms(a.min_ms) AS detail
+                        FROM dist_stats a
+                        JOIN dist_stats b ON a.race_id = b.race_id
+                                          AND a.distance_id < b.distance_id
+                                          AND a.finishers = b.finishers
+                                          AND a.min_ms = b.min_ms
+                        ORDER BY a.finishers DESC
+                        LIMIT 30
+                        """)
+                .query((rs, rowNum) -> new AuditIssueDto(
+                        "duplicate_distance",
+                        "medium",
+                        rs.getString("slug"),
+                        rs.getString("name"),
+                        rs.getString("label"),
+                        rs.getString("surface"),
+                        rs.getInt("finishers"),
+                        rs.getString("detail")
                 ))
                 .list();
     }

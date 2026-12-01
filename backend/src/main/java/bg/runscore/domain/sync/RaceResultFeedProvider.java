@@ -1,6 +1,7 @@
 package bg.runscore.domain.sync;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.ResultStatus;
@@ -525,33 +526,82 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
         for (String cell : cells) {
             String upperCell = cell.trim().toUpperCase(Locale.ROOT);
             if (upperCell.equals("DNF") || upperCell.equals("DNS") || upperCell.equals("DSQ")
-                    || upperCell.equals("DQ") || upperCell.equals("OOT") || upperCell.equals("OVT")
+                    || upperCell.equals("DISQ") || upperCell.equals("DQ")
+                    || upperCell.equals("OOT") || upperCell.equals("OVT") || upperCell.equals("NC")
                     || upperCell.equals("DID NOT FINISH") || upperCell.equals("DID NOT START")
                     || upperCell.equals("DISQUALIFIED")
+                    || upperCell.equals("ДИСКВАЛИФИЦИРАН") || upperCell.equals("ДИСКВАЛИФИЦ.")
+                    || upperCell.equals("НЕЗАВЪРШИЛ") || upperCell.equals("НЕСТАРТИРАЛ")
                     || upperCell.startsWith("DNF ") || upperCell.startsWith("DSQ ")
+                    || upperCell.startsWith("DQ ") || upperCell.startsWith("DNS ")
+                    || upperCell.startsWith("OVT ") || upperCell.startsWith("OOT ")
                     || upperCell.matches("^-\\d+\\s*LAPS?$")
                     || upperCell.matches("^-\\d+\\s*ОБИКОЛК.*$")) {
                 return null;
             }
         }
 
-        // 0. If the list exposes an explicit split/status column (e.g. LastSplitName_2 on Vitosha 100),
-        //    skip runners who stopped at an intermediate checkpoint instead of finishing.
+        // Check rank / WithStatus(...) column if present: reject non-finisher status tokens or dashes
+        int rankIdx = findRankHintIndex(fieldHints);
+        Integer officialRank = null;
+        if (rankIdx >= 0 && rankIdx < cells.size()) {
+            String rankCell = cells.get(rankIdx).trim();
+            String upperRank = rankCell.toUpperCase(Locale.ROOT);
+            if (upperRank.equals("-") || upperRank.equals("--")
+                    || upperRank.matches(".*\\b(DNF|DNS|DSQ|DISQ|DQ|OVT|OOT|NC)\\b.*")) {
+                return null;
+            }
+            String digitsOnly = rankCell.replaceAll("\\.$", "").trim();
+            if (DIGITS_ONLY.matcher(digitsOnly).matches()) {
+                int parsedRank = Integer.parseInt(digitsOnly);
+                if (parsedRank > 0) {
+                    officialRank = parsedRank;
+                }
+            }
+        }
+
+        // 0. If the list exposes an explicit split/status column (e.g. LastSplitName_2 on Vitosha 100,
+        //    or LastSplitNameFull on Tech Run 2026), skip runners who haven't reached Finish or stopped
+        //    at an intermediate / Start-Finish lap checkpoint.
         int splitNameIdx = findHintIndex(fieldHints, "lastsplitname", "splitname");
         if (splitNameIdx >= 0 && splitNameIdx < cells.size()) {
-            String splitStatus = cells.get(splitNameIdx).toLowerCase(Locale.ROOT);
-            if (!splitStatus.isEmpty()
-                    && !splitStatus.contains("finish")
-                    && !splitStatus.contains("финал")) {
+            String splitStatus = cells.get(splitNameIdx).trim().toLowerCase(Locale.ROOT);
+            if (splitStatus.isEmpty()
+                    || splitStatus.contains("start") || splitStatus.contains("старт")
+                    || splitStatus.contains("lap") || splitStatus.contains("обикол")
+                    || splitStatus.contains("split")
+                    || splitStatus.matches(".*\\d+\\s*(?:km|км)\\b.*")) {
+                return null;
+            }
+            boolean isExplicitFinish = splitStatus.equals("finish")
+                    || splitStatus.equals("finished")
+                    || splitStatus.equals("финал")
+                    || splitStatus.equals("финиширал")
+                    || splitStatus.startsWith("finish ")
+                    || splitStatus.startsWith("finished ")
+                    || splitStatus.startsWith("финал ");
+            if (!isExplicitFinish) {
                 return null;
             }
         }
 
-        // 1. Find finish time (prefer chip/net time like Finish.CHIP or Started([{LastSplit}]), then gun/finish time, never gap time)
-        int timeIdx = findHintIndex(fieldHints, "finish.chip", "chiptime", "nettime", "started([", "finishtime", "finish.gun", ".gun", "lastsplit_", "finish", "time", "време", "резултат");
+        // 1. Find finish time (prefer reliable chip/net time, guard against gun-vs-chip anomalies, never gap time)
+        int chipIdx = findHintIndex(fieldHints, "finish.chip", "chiptime", "nettime", "started([");
+        int gunIdx = findHintIndex(fieldHints, "finish.gun", "guntime", ".gun");
+        RaceTime chipTime = (chipIdx >= 0 && chipIdx < cells.size()) ? tryParseTime(cells.get(chipIdx)) : null;
+        RaceTime gunTime = (gunIdx >= 0 && gunIdx < cells.size()) ? tryParseTime(cells.get(gunIdx)) : null;
+
+        int timeIdx = -1;
         RaceTime finishTime = null;
-        if (timeIdx >= 0 && timeIdx < cells.size()) {
-            finishTime = tryParseTime(cells.get(timeIdx));
+        if (chipTime != null || gunTime != null) {
+            finishTime = ResultSanityValidator.selectReliableFinishTime(gunTime, chipTime, officialRank, null);
+            timeIdx = (finishTime != null && finishTime.equals(chipTime) && chipIdx >= 0) ? chipIdx : gunIdx;
+        }
+        if (finishTime == null) {
+            timeIdx = findHintIndex(fieldHints, "finishtime", "lastsplit_", "finish", "time", "време", "резултат");
+            if (timeIdx >= 0 && timeIdx < cells.size()) {
+                finishTime = tryParseTime(cells.get(timeIdx));
+            }
         }
         if (finishTime == null) {
             for (int i = cells.size() - 1; i >= 0; i--) {
@@ -714,6 +764,22 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 String h = hints.get(i);
                 if (h.contains("nation") || h.contains("country") || h.contains("ioc") || h.contains("club")
                         || h.contains("team") || h.contains("ag_")) {
+                    continue;
+                }
+                if (h.contains(needle)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private int findRankHintIndex(List<String> hints) {
+        String[] needles = {"withstatus(", "genderrank", "overallrank", "rank", "place", "pos", "място"};
+        for (String needle : needles) {
+            for (int i = 0; i < hints.size(); i++) {
+                String h = hints.get(i);
+                if (h.contains("gap") || h.contains("club") || h.contains("team") || h.contains("ag_") || h.contains("split")) {
                     continue;
                 }
                 if (h.contains(needle)) {

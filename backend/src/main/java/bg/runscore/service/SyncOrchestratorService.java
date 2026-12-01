@@ -109,6 +109,23 @@ public class SyncOrchestratorService {
         }
     }
 
+    public int resyncEmptyCompletedSources() {
+        List<SyncSourceDto> emptySources = syncRepository.findCompletedSourcesWithoutResults();
+        int totalSynced = 0;
+        for (SyncSourceDto source : emptySources) {
+            try {
+                SyncRunDto run = executeSync(source, "scheduled");
+                if ("success".equalsIgnoreCase(run.status())) {
+                    totalSynced += run.recordsProcessed();
+                }
+            } catch (Exception ex) {
+                log.warn("[AutoResync] Failed resyncing {} ({}): {}",
+                        source.raceName(), source.distanceLabel(), ex.getMessage());
+            }
+        }
+        return totalSynced;
+    }
+
     private SyncRunDto executeSync(SyncSourceDto source, String triggerType) {
         OffsetDateTime startedAt = OffsetDateTime.now();
         TimingFeedProvider provider = providersByKey.get(source.providerKey());
@@ -144,7 +161,7 @@ public class SyncOrchestratorService {
             SyncPayload payload = provider.fetchUpdates(context);
 
             if (!payload.finalResults().isEmpty()) {
-                timingService.importParsedRows(source.raceSlug(), source.raceDistanceId(), payload.finalResults());
+                timingService.importParsedRows(source.raceSlug(), source.raceDistanceId(), payload.finalResults(), true);
             }
 
             for (ParsedSplitUpdate split : payload.liveSplits()) {

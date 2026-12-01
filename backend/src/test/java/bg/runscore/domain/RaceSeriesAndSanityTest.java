@@ -72,6 +72,8 @@ class RaceSeriesAndSanityTest {
     void rejectsNonRunningDisciplinesAndSubWorldRecordCyclingPaces() {
         assertThat(ResultSanityValidator.isNonRunningRoute("ЛОЗАРСКИ ПЪТИЩА Bike & Run 2026")).isTrue();
         assertThat(ResultSanityValidator.isNonRunningRoute("mtb-50km")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("mtv-45-km")).isTrue();
+        assertThat(ResultSanityValidator.isNonRunningRoute("МТБ 63 км")).isTrue();
         assertThat(ResultSanityValidator.isNonRunningRoute("Велообиколка Витоша 100")).isTrue();
         assertThat(ResultSanityValidator.isNonRunningRoute("Дуатлон Пловдив")).isTrue();
         assertThat(ResultSanityValidator.isNonRunningRoute("42km Щафета")).isTrue();
@@ -108,5 +110,42 @@ class RaceSeriesAndSanityTest {
         assertThat(ResultSanityValidator.isPlausibleRunningTime(
                 new BigDecimal("10.00"), null
         )).isTrue();
+    }
+
+    @Test
+    void guardsAgainstCorruptedChipTimesWhilePreservingLegitimateNetTimes() {
+        RaceTime winner = RaceTime.parse("01:05:36");
+
+        // Sofia 2023 #15: gun 01:19:27, corrupted chip 01:03:39 -> must fall back to gun 01:19:27
+        assertThat(ResultSanityValidator.selectReliableFinishTime(
+                RaceTime.parse("01:19:27"),
+                RaceTime.parse("01:03:39"),
+                15,
+                winner
+        ).formatClock()).isEqualTo("01:19:27");
+
+        // Rank > 1 beating official winner even with small delta -> fall back to gun
+        assertThat(ResultSanityValidator.selectReliableFinishTime(
+                RaceTime.parse("01:06:00"),
+                RaceTime.parse("01:05:10"),
+                2,
+                winner
+        ).formatClock()).isEqualTo("01:06:00");
+
+        // Chip slower than gun by >5s -> fall back to gun
+        assertThat(ResultSanityValidator.selectReliableFinishTime(
+                RaceTime.parse("00:40:00"),
+                RaceTime.parse("00:41:00"),
+                10,
+                null
+        ).formatClock()).isEqualTo("00:40:00");
+
+        // Legitimate 30s start-corral net time behind gun -> keep chip
+        assertThat(ResultSanityValidator.selectReliableFinishTime(
+                RaceTime.parse("01:40:30"),
+                RaceTime.parse("01:40:00"),
+                120,
+                winner
+        ).formatClock()).isEqualTo("01:40:00");
     }
 }

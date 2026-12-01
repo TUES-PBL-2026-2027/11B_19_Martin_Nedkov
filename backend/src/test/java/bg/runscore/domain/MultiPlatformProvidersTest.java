@@ -152,4 +152,117 @@ class MultiPlatformProvidersTest {
         assertThat(race.distances().get(0).feedSourceUrl())
                 .isEqualTo("https://trailseries.bg/buhovo-half-marathon26-results/#dist=21");
     }
+
+    @Test
+    void trailSeriesParsesSummaryDashHeadingsAndSkipsPaceColumn() {
+        TrailSeriesDiscoverySource discovery = new TrailSeriesDiscoverySource();
+        String html = """
+                <html>
+                  <head><title>Baba Marta Run'23 &#8211; Results &#8211; RunBG Trail Series</title></head>
+                  <body>
+                    <details><summary>16КМ - МЪЖЕ 58 финиширали</summary>
+                      <table>
+                        <tr><th>Място</th><th>Бегач</th><th>№</th><th>Време</th><th>Изоставане</th><th>мин/км</th></tr>
+                        <tr><td>1</td><td>Иво Андреев</td><td></td><td>36</td><td>1:15:47</td><td>-</td><td>4:44</td></tr>
+                      </table>
+                    </details>
+                    <details><summary>10КМ - МЪЖЕ 23 финиширали</summary>
+                      <table>
+                        <tr><th>Място</th><th>Бегач</th><th>№</th><th>Време</th><th>Изоставане</th><th>мин/км</th></tr>
+                        <tr><td>1</td><td>Danail Velinov</td><td>Tri Team - Sofia</td><td>145</td><td>0:44:20</td><td>-</td><td>4:26</td></tr>
+                      </table>
+                    </details>
+                  </body>
+                </html>
+                """;
+        DiscoveredRace race = discovery.parseEventPage("https://trailseries.bg/baba-marta-run23-results/", html);
+        assertThat(race.distances()).extracting(DiscoveredRace.DiscoveredDistance::label)
+                .containsExactly("16 km", "10 km");
+
+        TrailSeriesFeedProvider feed = new TrailSeriesFeedProvider();
+        List<ParsedResultRow> rows10k = feed.parseResultsHtml(html, new BigDecimal("10"));
+        assertThat(rows10k).hasSize(1);
+        assertThat(rows10k.get(0).fullName()).isEqualTo("Danail Velinov");
+        assertThat(rows10k.get(0).finishTime().formatClock()).isEqualTo("00:44:20");
+    }
+
+    @Test
+    void tracksportAndRaceTrackingRejectDsqRankCellsAndTimingServiceReconciles() {
+        TracksportLiveFeedProvider tracksport = new TracksportLiveFeedProvider();
+        String tsHtml = """
+                <div class="results-tbody">
+                  <div class="results-tr fin has-finished pointer" itemprop="competitor">
+                    <div class="results-td"><strong>1</strong></div>
+                    <div class="results-td"><meta itemprop="name" content="BibNumber"><span itemprop="value">101</span></div>
+                    <div class="results-td name"><strong itemprop="name">Петър Делков</strong></div>
+                    <div class="results-td">Club</div>
+                    <div class="results-td">Мъже</div>
+                    <div class="results-td"><meta itemprop="name" content="OfficialTime"><b itemprop="value">01:25:09</b></div>
+                  </div>
+                  <div class="results-tr fin has-finished pointer" itemprop="competitor">
+                    <div class="results-td"><strong>DSQ</strong></div>
+                    <div class="results-td"><meta itemprop="name" content="BibNumber"><span itemprop="value">5086</span></div>
+                    <div class="results-td name"><strong itemprop="name">Дисквалифициран Бегач</strong></div>
+                    <div class="results-td">Club</div>
+                    <div class="results-td">Мъже</div>
+                    <div class="results-td"><meta itemprop="name" content="OfficialTime"><b itemprop="value">01:00:09</b></div>
+                  </div>
+                </div>
+                """;
+        List<ParsedResultRow> tsRows = tracksport.parseRouteHtml(tsHtml);
+        assertThat(tsRows).hasSize(1);
+        assertThat(tsRows.get(0).fullName()).isEqualTo("Петър Делков");
+
+        bg.runscore.domain.sync.RaceTrackingFeedProvider rt = new bg.runscore.domain.sync.RaceTrackingFeedProvider();
+        String rtHtml = """
+                <table>
+                  <tr class=t4><td>1</td><td>101<div class=t000>BUL</div></td><td>Kristiyan<br>Ivanov</td><td>M<br>1</td><td></td><td><B>02:10:35</B><div class=t0>@ Final</div></td></tr>
+                  <tr class=t4><td>DSQ</td><td>102<div class=t000>BUL</div></td><td>Disqualified<br>Runner</td><td>M<br>0</td><td></td><td><B>01:10:00</B><div class=t0>@ Final</div></td></tr>
+                </table>
+                """;
+        List<ParsedResultRow> rtRows = rt.parseResultsHtml(rtHtml);
+        assertThat(rtRows).hasSize(1);
+        assertThat(rtRows.get(0).fullName()).isEqualTo("Kristiyan Ivanov");
+
+        // Verify TimingService.importParsedRows(..., replaceExisting=true) prunes stale runners
+        var raceRepo = org.mockito.Mockito.mock(bg.runscore.repository.RaceRepository.class);
+        var runnerRepo = org.mockito.Mockito.mock(bg.runscore.repository.RunnerRepository.class);
+        var resultRepo = org.mockito.Mockito.mock(bg.runscore.repository.ResultRepository.class);
+        java.util.UUID distId = java.util.UUID.randomUUID();
+        java.util.UUID raceId = java.util.UUID.randomUUID();
+        java.util.UUID validRunnerId = java.util.UUID.randomUUID();
+
+        var dist = new bg.runscore.domain.model.RaceDistance(
+                distId, raceId, "5 km", new BigDecimal("5.00"), 30, java.time.OffsetDateTime.now()
+        );
+        var runner = new bg.runscore.domain.model.Runner(
+                validRunnerId, "militsa-mircheva", "Militsa Mircheva", "militsa mircheva",
+                Gender.F, 1994, null, "Atlet", null, false, null, null, null, null
+        );
+        org.mockito.Mockito.when(raceRepo.findDistanceById(distId)).thenReturn(java.util.Optional.of(dist));
+        org.mockito.Mockito.when(runnerRepo.findBestMatch("militsa mircheva", Gender.F, 1994))
+                .thenReturn(java.util.Optional.of(runner));
+        org.mockito.Mockito.when(resultRepo.countResultsByDistance(distId)).thenReturn(2);
+        org.mockito.Mockito.when(resultRepo.deleteResultsNotInRunnerSet(
+                org.mockito.ArgumentMatchers.eq(distId),
+                org.mockito.ArgumentMatchers.argThat(s -> s.size() == 1 && s.contains(validRunnerId))
+        )).thenReturn(1);
+
+        var timingService = new bg.runscore.service.TimingService(raceRepo, runnerRepo, resultRepo, List.of());
+        timingService.importParsedRows(
+                "sofia-2026",
+                distId,
+                List.of(new ParsedResultRow("10964", "Militsa Mircheva", Gender.F, 1994, "Atlet", "5K",
+                        bg.runscore.domain.model.ResultStatus.FINISHED, bg.runscore.domain.model.RaceTime.parse("00:17:01"))),
+                true
+        );
+        org.mockito.Mockito.verify(resultRepo).deleteResultsNotInRunnerSet(
+                org.mockito.ArgumentMatchers.eq(distId),
+                org.mockito.ArgumentMatchers.argThat(s -> s.size() == 1 && s.contains(validRunnerId))
+        );
+        org.mockito.Mockito.verify(resultRepo).upsertResult(
+                distId, validRunnerId, "10964", bg.runscore.domain.model.ResultStatus.FINISHED,
+                17 * 60_000L + 1_000L, "5K", null, null
+        );
+    }
 }

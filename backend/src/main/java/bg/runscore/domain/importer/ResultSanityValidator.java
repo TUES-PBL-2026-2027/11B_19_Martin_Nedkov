@@ -20,6 +20,7 @@ public final class ResultSanityValidator {
             "bike", "e-bike", "ebike", "mtb", "emtb", "e-mtb", "cycling", "bicycle", "velo",
             "gran fondo", "medio fondo", "giro", "gravel", "brevet", "бревет",
             "вело", "колоезд", "колокрос", "koloezd", "kolokros", "cyclocross", "маунтин байк", "байк", "баик",
+            "мтб", "мтв", "emtv", "e-mtv",
             "downhill", "enduro", "xco", "xcm", "xsm", "last ride",
             "duatlon", "duathlon", "дуатлон",
             "triathlon", "triatlon", "триатлон", "tri legend", "aquathlon", "акватлон", "swimrun",
@@ -93,10 +94,11 @@ public final class ResultSanityValidator {
                 return true;
             }
         }
-        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", and "Tri" (Triathlon) tokens
+        // Catch standalone "DH" (Downhill MTB), "UCI" (cycling), "Ski", "Tri" (Triathlon), and "MTV" (Cyrillic МТВ = MTB) tokens
         for (String token : NON_LETTER_DIGIT.split(lower)) {
             if (token.equals("dh") || token.equals("uci") || token.equals("ski") || token.equals("ски")
-                    || token.equals("tri") || (token.endsWith("tri") && token.length() >= 6 && !token.contains("trail"))) {
+                    || token.equals("mtv") || token.equals("tri")
+                    || (token.endsWith("tri") && token.length() >= 6 && !token.contains("trail"))) {
                 return true;
             }
         }
@@ -248,6 +250,45 @@ public final class ResultSanityValidator {
         double secondsPerKm = (ms / 1000.0) / km;
         double minSecondsPerKm = minPlausibleSecondsPerKm(km, gender);
         return secondsPerKm >= minSecondsPerKm;
+    }
+
+    /**
+     * Guards against corrupted chip/net times (e.g. a runner crossing the finish mat twice,
+     * starting late without crossing the start mat properly, or timing software clock glitches).
+     * Falls back to {@code gunTime} whenever {@code chipTime} is slower than gun by >5s,
+     * faster than gun by >8 min, or causes a rank > 1 finisher to beat the official winner.
+     */
+    public static RaceTime selectReliableFinishTime(
+            RaceTime gunTime,
+            RaceTime chipTime,
+            Integer officialRank,
+            RaceTime officialWinnerTime
+    ) {
+        if (chipTime == null) {
+            return gunTime;
+        }
+        if (gunTime == null) {
+            return chipTime;
+        }
+        long chipMs = chipTime.toMillis();
+        if (chipMs <= 0) {
+            return gunTime;
+        }
+        long deltaMs = gunTime.toMillis() - chipMs;
+        if (deltaMs < -5_000L || deltaMs > 480_000L) {
+            return gunTime;
+        }
+        if (officialRank != null && officialRank > 1) {
+            if (officialWinnerTime != null
+                    && gunTime.toMillis() >= officialWinnerTime.toMillis()
+                    && chipMs < officialWinnerTime.toMillis()) {
+                return gunTime;
+            }
+            if (officialRank <= 50 && deltaMs > 180_000L) {
+                return gunTime;
+            }
+        }
+        return chipTime;
     }
 
     /**

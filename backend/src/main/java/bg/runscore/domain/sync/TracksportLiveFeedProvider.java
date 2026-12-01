@@ -53,6 +53,7 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
     private static final Pattern PURE_INT_PATTERN = Pattern.compile("^(\\d{1,4})$");
     private static final Pattern DECIMAL_KM_PATTERN = Pattern.compile("^(\\d{1,3}[.,]\\d{1,3})(?:\\s*(?:km|км))?$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern NON_FINISHER_CLASS_PATTERN = Pattern.compile(".*\\b(dnf|dns|dsq|disq|dq|ovt|ot|nc|ret|abandoned)\\b.*");
+    private static final Pattern NON_FINISHER_RANK_CELL = Pattern.compile("^(DNF|DNS|DSQ|DISQ|DQ|OVT|OOT|NC|RET)$", Pattern.CASE_INSENSITIVE);
 
     private final HttpClient httpClient;
 
@@ -148,6 +149,13 @@ public class TracksportLiveFeedProvider implements TimingFeedProvider {
             }
             if (pageUsesHasFinished && !rowClasses.contains("has-finished")) {
                 continue;
+            }
+            Matcher firstTdMatcher = TD_PATTERN.matcher(block);
+            if (firstTdMatcher.find()) {
+                String firstCellText = cleanText(firstTdMatcher.group(2));
+                if (NON_FINISHER_RANK_CELL.matcher(firstCellText).matches()) {
+                    continue;
+                }
             }
 
             String name = cleanText(extractFirst(block, NAME_PATTERN));

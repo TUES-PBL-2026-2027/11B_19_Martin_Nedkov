@@ -2,6 +2,7 @@ package bg.runscore.config;
 
 import bg.runscore.repository.RaceRepository;
 import bg.runscore.service.RaceDiscoveryService;
+import bg.runscore.service.SyncOrchestratorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
@@ -39,6 +40,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
     private final DataSource dataSource;
     private final RaceDiscoveryService raceDiscoveryService;
     private final RaceRepository raceRepository;
+    private final SyncOrchestratorService syncOrchestratorService;
     private final boolean autoInit;
     private final String initDir;
     private final boolean discoverOnStartup;
@@ -47,6 +49,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
             DataSource dataSource,
             RaceDiscoveryService raceDiscoveryService,
             RaceRepository raceRepository,
+            SyncOrchestratorService syncOrchestratorService,
             @Value("${app.db.auto-init:false}") boolean autoInit,
             @Value("${app.db.init-dir:/app/db/init}") String initDir,
             @Value("${app.sync.discover-on-startup:false}") boolean discoverOnStartup
@@ -54,6 +57,7 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
         this.dataSource = dataSource;
         this.raceDiscoveryService = raceDiscoveryService;
         this.raceRepository = raceRepository;
+        this.syncOrchestratorService = syncOrchestratorService;
         this.autoInit = autoInit;
         this.initDir = initDir;
         this.discoverOnStartup = discoverOnStartup;
@@ -219,21 +223,69 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                     ) t
                     """);
 
+            long emptyCompletedSynced = queryCount(stmt, """
+                    SELECT COUNT(*) FROM (
+                        SELECT rd.id
+                        FROM races r
+                        JOIN race_distances rd ON rd.race_id = r.id
+                        JOIN sync_sources ss ON ss.race_distance_id = rd.id
+                        LEFT JOIN results res ON res.race_distance_id = rd.id
+                        WHERE r.status = 'completed'
+                        GROUP BY rd.id
+                        HAVING COUNT(res.id) = 0
+                    ) t
+                    """);
+            long emptyCompletedTrailseries = queryCount(stmt, """
+                    SELECT COUNT(*) FROM (
+                        SELECT r.id
+                        FROM races r
+                        LEFT JOIN race_distances rd ON rd.race_id = r.id
+                        LEFT JOIN results res ON res.race_distance_id = rd.id
+                        WHERE r.slug LIKE 'trailseries%' AND r.status = 'completed'
+                        GROUP BY r.id
+                        HAVING COUNT(res.id) = 0
+                    ) t
+                    """);
+
             if (raceCount <= 8L || flagshipSofiaCount == 0L || fiveKmCount < 180L
                     || raceTrackingCount == 0L || sporthiveCount == 0L
-                    || timedUltraCount == 0L || emptyCompletedRtbg > 0L || emptyCompletedTs > 0L) {
-                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={}, emptyTs={})...",
-                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg, emptyCompletedTs);
+                    || timedUltraCount == 0L || emptyCompletedRtbg > 0L || emptyCompletedTs > 0L
+                    || emptyCompletedTrailseries > 0L) {
+                log.info("Scheduling async Bulgarian race discovery (races={}, 5kmrun={}, flagship={}, raceTracking={}, sporthive={}, timedUltra={}, emptyRtbg={}, emptyTs={}, emptyTrailseries={})...",
+                        raceCount, fiveKmCount, flagshipSofiaCount, raceTrackingCount, sporthiveCount, timedUltraCount, emptyCompletedRtbg, emptyCompletedTs, emptyCompletedTrailseries);
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
-                        var summary = raceDiscoveryService.discoverAndSyncAll(40, true, "scheduled");
-                        log.info("Background race discovery complete: {} races, {} finishers.",
-                                summary.racesDiscovered(), summary.finishersImported());
+                        if (emptyCompletedTrailseries > 0L) {
+                            var archiveSummary = raceDiscoveryService.backfillArchive(4, 30, true, "scheduled");
+                            log.info("Background archive rediscovery complete: {} races, {} finishers.",
+                                    archiveSummary.racesDiscovered(), archiveSummary.finishersImported());
+                        } else {
+                            var summary = raceDiscoveryService.discoverAndSyncAll(40, true, "scheduled");
+                            log.info("Background race discovery complete: {} races, {} finishers.",
+                                    summary.racesDiscovered(), summary.finishersImported());
+                        }
+                        if (emptyCompletedSynced > 0L) {
+                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
+                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
+                        }
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     } catch (Exception ex) {
                         log.warn("Background race discovery failed: {}", ex.getMessage());
+                    }
+                });
+            } else if (emptyCompletedSynced > 0L) {
+                log.info("Scheduling async auto-resync for {} empty completed synced distances...", emptyCompletedSynced);
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        Thread.sleep(4000L);
+                        int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
+                        log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    } catch (Exception ex) {
+                        log.warn("Background auto-resync failed: {}", ex.getMessage());
                     }
                 });
             }

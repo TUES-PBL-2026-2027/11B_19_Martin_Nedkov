@@ -3,10 +3,14 @@ package bg.runscore.repository;
 import bg.runscore.domain.model.ResultStatus;
 import bg.runscore.dto.LeaderboardEntryDto;
 import bg.runscore.dto.LiveStandingDto;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -15,15 +19,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
 public class PostgresResultRepository implements ResultRepository {
 
     private final JdbcClient jdbcClient;
+    private final JdbcTemplate jdbcTemplate;
 
-    public PostgresResultRepository(JdbcClient jdbcClient) {
+    public PostgresResultRepository(JdbcClient jdbcClient, JdbcTemplate jdbcTemplate) {
         this.jdbcClient = jdbcClient;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -302,6 +309,38 @@ public class PostgresResultRepository implements ResultRepository {
                 .param("finishTimeMs", finishTimeMs, Types.BIGINT)
                 .param("resultId", resultId)
                 .update();
+    }
+
+    @Override
+    public int countResultsByDistance(UUID raceDistanceId) {
+        Integer count = jdbcClient.sql("""
+                        SELECT COUNT(*)::INTEGER
+                        FROM results
+                        WHERE race_distance_id = :raceDistanceId
+                        """)
+                .param("raceDistanceId", raceDistanceId)
+                .query(Integer.class)
+                .single();
+        return count != null ? count : 0;
+    }
+
+    @Override
+    public int deleteResultsNotInRunnerSet(UUID raceDistanceId, Set<UUID> validRunnerIds) {
+        if (validRunnerIds == null || validRunnerIds.isEmpty()) {
+            return 0;
+        }
+        UUID[] idArray = validRunnerIds.toArray(UUID[]::new);
+        return jdbcTemplate.update((Connection conn) -> {
+            PreparedStatement ps = conn.prepareStatement("""
+                    DELETE FROM results
+                    WHERE race_distance_id = ?
+                      AND NOT (runner_id = ANY(?))
+                    """);
+            ps.setObject(1, raceDistanceId);
+            Array sqlArray = conn.createArrayOf("uuid", idArray);
+            ps.setArray(2, sqlArray);
+            return ps;
+        });
     }
 
     private LeaderboardEntryDto mapLeaderboardEntry(ResultSet rs, int rowNum) throws SQLException {

@@ -168,6 +168,22 @@ public class PostgresSyncRepository implements SyncRepository {
                 .list();
     }
 
+    @Override
+    public List<SyncSourceDto> findCompletedSourcesWithoutResults() {
+        return jdbcClient.sql(SOURCE_SELECT + """
+                        WHERE r.status = 'completed'
+                          AND NOT EXISTS (
+                              SELECT 1 FROM results res
+                              WHERE res.race_distance_id = rd.id
+                                AND (res.status = 'finished'
+                                     OR (rd.ranking_mode = 'distance' AND res.distance_achieved_km > 0))
+                          )
+                        ORDER BY r.start_date DESC
+                        """)
+                .query(this::mapSource)
+                .list();
+    }
+
     private SyncSourceDto mapSource(ResultSet rs, int rowNum) throws SQLException {
         return new SyncSourceDto(
                 rs.getObject("id", UUID.class),

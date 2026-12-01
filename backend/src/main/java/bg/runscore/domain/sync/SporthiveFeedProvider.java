@@ -1,6 +1,7 @@
 package bg.runscore.domain.sync;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.ResultStatus;
@@ -84,12 +85,13 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
         List<ParsedResultRow> rows = new ArrayList<>();
         Set<String> seenRunners = new HashSet<>();
         Set<String> seenBibs = new HashSet<>();
+        RaceTime[] winnerHolder = new RaceTime[1];
 
         try {
             URI firstUri = URI.create(API_BASE + raceId + "/participants?page=0");
             String firstJson = httpGet(firstUri);
             JsonNode firstRoot = objectMapper.readTree(firstJson);
-            rows.addAll(parseParticipantsNode(firstRoot, seenRunners, seenBibs));
+            rows.addAll(parseParticipantsNode(firstRoot, seenRunners, seenBibs, winnerHolder));
 
             int totalPages = Math.min(Math.max(firstRoot.path("totalPages").asInt(1), 1), MAX_PAGES);
             boolean isLast = firstRoot.path("last").asBoolean(totalPages <= 1);
@@ -110,7 +112,7 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
                             continue;
                         }
                         JsonNode root = objectMapper.readTree(pageJson);
-                        rows.addAll(parseParticipantsNode(root, seenRunners, seenBibs));
+                        rows.addAll(parseParticipantsNode(root, seenRunners, seenBibs, winnerHolder));
                         if (root.path("last").asBoolean(false) || root.path("content").isEmpty()) {
                             reachedLast = true;
                         }
@@ -139,13 +141,14 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
     }
 
     public List<ParsedResultRow> parseParticipantsPage(String json) throws IOException {
-        return parseParticipantsNode(objectMapper.readTree(json), new HashSet<>(), new HashSet<>());
+        return parseParticipantsNode(objectMapper.readTree(json), new HashSet<>(), new HashSet<>(), new RaceTime[1]);
     }
 
     private List<ParsedResultRow> parseParticipantsNode(
             JsonNode root,
             Set<String> seenRunners,
-            Set<String> seenBibs
+            Set<String> seenBibs,
+            RaceTime[] winnerHolder
     ) {
         JsonNode content = root.path("content");
         if (!content.isArray()) {
@@ -154,21 +157,41 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
 
         List<ParsedResultRow> rows = new ArrayList<>();
         for (JsonNode item : content) {
-            if (item.path("dns").asBoolean(false) || item.path("dsq").asBoolean(false)) {
+            if (item.path("dns").asBoolean(false)
+                    || item.path("dsq").asBoolean(false)
+                    || item.path("dnf").asBoolean(false)) {
                 continue;
             }
+            String statusText = item.path("status").asText("").trim().toLowerCase(Locale.ROOT);
+            if (!statusText.isEmpty() && (statusText.contains("dnf") || statusText.contains("dns")
+                    || statusText.contains("dsq") || statusText.contains("disq") || statusText.equals("dq"))) {
+                continue;
+            }
+            Integer overallRank = null;
+            if (item.has("overallPosition") && !item.path("overallPosition").isNull()) {
+                int pos = item.path("overallPosition").asInt(0);
+                if (pos <= 0) {
+                    continue;
+                }
+                overallRank = pos;
+            }
+
             String rawName = item.path("name").asText("").replaceAll("\\s+", " ").trim();
             String normalized = BulgarianTransliterator.normalizeName(rawName);
             if (rawName.length() < 3 || normalized.isEmpty()) {
                 continue;
             }
 
-            RaceTime finishTime = parseSporthiveTime(item.path("chipTimeOfParticipant").asText(""));
-            if (finishTime == null) {
-                finishTime = parseSporthiveTime(item.path("gunTimeOfParticipant").asText(""));
-            }
+            RaceTime chipTime = parseSporthiveTime(item.path("chipTimeOfParticipant").asText(""));
+            RaceTime gunTime = parseSporthiveTime(item.path("gunTimeOfParticipant").asText(""));
+            RaceTime finishTime = ResultSanityValidator.selectReliableFinishTime(
+                    gunTime, chipTime, overallRank, winnerHolder[0]
+            );
             if (finishTime == null || finishTime.toMillis() <= 0) {
                 continue;
+            }
+            if (winnerHolder[0] == null && (overallRank == null || overallRank == 1)) {
+                winnerHolder[0] = finishTime;
             }
 
             if (!seenRunners.add(normalized)) {

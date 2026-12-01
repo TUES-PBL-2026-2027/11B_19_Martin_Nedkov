@@ -88,4 +88,42 @@ class RaceResultAndBflaImportTest {
         assertThat(rows.get(2).status()).isEqualTo(ResultStatus.DNF);
         assertThat(rows.get(2).finishTime()).isNull();
     }
+
+    @Test
+    void rejectsDsqAndIncompleteSplitRowsAndAppliesChipGuardInRaceResult() throws Exception {
+        String sofia5kJson = """
+                {
+                  "DataFields": ["BIB", "ID", "WithStatus([GenderRank.p])", "FLNAME", "YEAR", "NATION.IOCNAME", "CLUB", "Finish.GUN", "Finish.CHIP"],
+                  "data": {
+                    "#1_5K": {
+                      "#1_Female": [
+                        ["10964", "1632", "1.", "Militsa MIRCHEVA", "1994", "BUL", "Atlet", "17:02", "17:01"],
+                        ["11715", "2382", "DSQ", "Viktoria Angelova", "1974", "BUL", "", "15:43", "15:43"]
+                      ]
+                    }
+                  }
+                }
+                """;
+        List<ParsedResultRow> sofiaRows = raceResultProvider.parseResultListJson(sofia5kJson);
+        assertThat(sofiaRows).hasSize(1);
+        assertThat(sofiaRows.get(0).fullName()).isEqualTo("Militsa MIRCHEVA");
+
+        String liveSplitJson = """
+                {
+                  "DataFields": ["BIB", "ID", "Start([GenderRank.P])", "DisplayName", "SEX", "CLUB", "LastSplitNameFull", "Start([{LastSplit}.GUN])", "Started([{LastSplit}])"],
+                  "data": {
+                    "#1_10 km": {
+                      "#2_Male": [
+                        ["1086", "1057", "1.", "Lyubomir IVANOV", "m", "", "Finished", "35:48", "35:47"],
+                        ["1106", "1014", "2.", "Mihail TSVETANOV", "m", "", "Start/Finish (5 km)", "28:11", "28:11"],
+                        ["1107", "1015", "-", "Not Finished", "m", "", "", "29:00", "29:00"]
+                      ]
+                    }
+                  }
+                }
+                """;
+        List<ParsedResultRow> liveRows = raceResultProvider.parseResultListJson(liveSplitJson);
+        assertThat(liveRows).hasSize(1);
+        assertThat(liveRows.get(0).fullName()).isEqualTo("Lyubomir IVANOV");
+    }
 }

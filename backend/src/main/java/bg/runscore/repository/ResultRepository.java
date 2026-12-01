@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface ResultRepository {
@@ -45,4 +46,8 @@ public interface ResultRepository {
     boolean isLastCheckpoint(UUID raceDistanceId, UUID checkpointId);
 
     void markResultStatusAndFinishTime(UUID resultId, ResultStatus status, Long finishTimeMs);
+
+    int countResultsByDistance(UUID raceDistanceId);
+
+    int deleteResultsNotInRunnerSet(UUID raceDistanceId, Set<UUID> validRunnerIds);
 }

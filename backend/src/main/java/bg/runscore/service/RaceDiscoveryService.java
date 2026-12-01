@@ -212,8 +212,12 @@ public class RaceDiscoveryService {
                         );
 
                         if (syncResultsNow) {
-                            if (race.status() == RaceStatus.COMPLETED && raceRepository.hasFinishedResults(distanceId)) {
-                                continue; // Already imported official results for this completed edition
+                            boolean withinPostRaceWindow = race.startDate() != null
+                                    && race.startDate().isAfter(OffsetDateTime.now().minusDays(7));
+                            if (race.status() == RaceStatus.COMPLETED
+                                    && !withinPostRaceWindow
+                                    && raceRepository.hasFinishedResults(distanceId)) {
+                                continue; // Historical completed edition already imported
                             }
                             SyncRunDto run = syncOrchestratorService.triggerSync(syncSource.id(), triggerType);
                             if ("success".equalsIgnoreCase(run.status())) {

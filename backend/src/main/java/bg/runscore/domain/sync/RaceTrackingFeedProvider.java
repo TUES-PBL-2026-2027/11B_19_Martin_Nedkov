@@ -180,6 +180,12 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
                         || statusPlain.contains("finished");
                 resultStatus = isLastManStanding ? ResultStatus.FINISHED : ResultStatus.DNF;
             } else {
+                String rankCell = stripTags(rawCells.get(0)).toUpperCase(Locale.ROOT);
+                if (rankCell.matches(".*\\b(DNF|DNS|DSQ|DISQ|DQ|OVT|OOT|NC)\\b.*")
+                        || statusPlain.contains("dsq") || statusPlain.contains("dnf")
+                        || statusPlain.contains("dns") || statusPlain.contains("disq")) {
+                    continue;
+                }
                 if (!statusPlain.contains("@ final") && !statusPlain.contains("finished") && !statusPlain.contains("финал")) {
                     continue; // Skip DNS, DNF, DSQ, or still-on-course runners
                 }
