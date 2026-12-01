@@ -107,6 +107,7 @@ public class CsvTimingImporter implements TimingImporter {
         Integer birthYear = parseBirthYear(getCol(cols, map.get("birth_year")), lineNum);
         String club = blankToNull(getCol(cols, map.get("club")));
         String category = blankToNull(getCol(cols, map.get("category")));
+        String nationality = ResultSanityValidator.normalizeNationality(getCol(cols, map.get("nationality")));
         String rawTime = getCol(cols, map.get("time"));
         String rawStatus = getCol(cols, map.get("status"));
 
@@ -124,7 +125,7 @@ public class CsvTimingImporter implements TimingImporter {
         }
 
         RaceTime finishTime = parseOptionalTime(rawTime, status);
-        return new ParsedResultRow(bib, fullName, gender, birthYear, club, category, status, finishTime);
+        return new ParsedResultRow(bib, fullName, gender, birthYear, club, category, status, finishTime, null, null, nationality);
     }
 
     private RaceTime parseOptionalTime(String rawTime, ResultStatus status) {
@@ -248,6 +249,9 @@ public class CsvTimingImporter implements TimingImporter {
                 map.putIfAbsent("time", i);
             } else if (h.equals("status") || h.equals("статус")) {
                 map.putIfAbsent("status", i);
+            } else if (h.equals("nationality") || h.equals("country") || h.equals("nat")
+                    || h.equals("nation") || h.equals("държава") || h.equals("националност")) {
+                map.putIfAbsent("nationality", i);
             }
         }
         return map;

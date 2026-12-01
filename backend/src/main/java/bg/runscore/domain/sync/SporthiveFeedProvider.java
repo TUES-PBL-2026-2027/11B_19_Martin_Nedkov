@@ -208,6 +208,7 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
             if (category.isEmpty()) {
                 category = gender.getDbValue();
             }
+            String nationality = ResultSanityValidator.normalizeNationality(item.path("country").asText(""));
 
             rows.add(new ParsedResultRow(
                     safeBib,
@@ -217,7 +218,10 @@ public class SporthiveFeedProvider implements TimingFeedProvider {
                     null,
                     category,
                     ResultStatus.FINISHED,
-                    finishTime
+                    finishTime,
+                    null,
+                    null,
+                    nationality
             ));
         }
         return rows;

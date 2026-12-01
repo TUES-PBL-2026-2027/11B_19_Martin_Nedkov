@@ -187,7 +187,9 @@ class SporthiveAndPdfImportTest {
                 """;
         List<ParsedResultRow> halfRows = importer.parseExtractedText(sofia2023Half);
         assertThat(halfRows).hasSize(3);
+        assertThat(halfRows.get(0).nationality()).isEqualTo("KEN");
         assertThat(halfRows.get(1).fullName()).isEqualTo("Кольо Сърдъмов");
+        assertThat(halfRows.get(1).nationality()).isEqualTo("BUL");
         assertThat(halfRows.get(1).finishTime().formatClock()).isEqualTo("01:19:27");
         assertThat(halfRows.get(2).finishTime().formatClock()).isEqualTo("01:19:41");
 
@@ -230,6 +232,7 @@ class SporthiveAndPdfImportTest {
                       "name": "Leader Runner",
                       "bib": "10",
                       "gender": "M",
+                      "country": "KE",
                       "overallPosition": 1,
                       "gunTimeOfParticipant": "01:05:00.000",
                       "chipTimeOfParticipant": "01:05:00.000"
@@ -238,6 +241,7 @@ class SporthiveAndPdfImportTest {
                       "name": "Glitch Chip",
                       "bib": "11",
                       "gender": "M",
+                      "country": "BG",
                       "overallPosition": 2,
                       "gunTimeOfParticipant": "01:20:00.000",
                       "chipTimeOfParticipant": "01:04:00.000"
@@ -264,7 +268,9 @@ class SporthiveAndPdfImportTest {
                 """;
         List<ParsedResultRow> rows = provider.parseParticipantsPage(json);
         assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).nationality()).isEqualTo("KEN");
         assertThat(rows.get(1).fullName()).isEqualTo("Glitch Chip");
+        assertThat(rows.get(1).nationality()).isEqualTo("BUL");
         assertThat(rows.get(1).finishTime().formatClock()).isEqualTo("01:20:00");
     }
 }

@@ -35,12 +35,14 @@ class RankingsServiceTest {
             String allTimeSql = RankingsService.buildRankingsSql(category, null);
             assertThat(allTimeSql)
                     .contains("AND (" + category.getSqlPredicate() + ")")
+                    .contains("AND (run.nationality IS NULL OR UPPER(run.nationality) = 'BUL')")
                     .doesNotContain("ANDrd")
                     .doesNotContain(":year");
 
             String yearSql = RankingsService.buildRankingsSql(category, 2025);
             assertThat(yearSql)
                     .contains("AND (" + category.getSqlPredicate() + ")")
+                    .contains("AND (run.nationality IS NULL OR UPPER(run.nationality) = 'BUL')")
                     .contains(":year")
                     .doesNotContain("ANDrd");
         }

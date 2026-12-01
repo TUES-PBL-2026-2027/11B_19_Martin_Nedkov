@@ -107,6 +107,7 @@ class RaceResultAndBflaImportTest {
         List<ParsedResultRow> sofiaRows = raceResultProvider.parseResultListJson(sofia5kJson);
         assertThat(sofiaRows).hasSize(1);
         assertThat(sofiaRows.get(0).fullName()).isEqualTo("Militsa MIRCHEVA");
+        assertThat(sofiaRows.get(0).nationality()).isEqualTo("BUL");
 
         String liveSplitJson = """
                 {

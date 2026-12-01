@@ -36,4 +36,6 @@ public interface SyncRepository {
     List<SyncRunDto> findRecentRuns(int limit);
 
     List<SyncSourceDto> findCompletedSourcesWithoutResults();
+
+    List<SyncSourceDto> findNationalityCapableCompletedSources();
 }

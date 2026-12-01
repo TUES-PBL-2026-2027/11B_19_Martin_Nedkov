@@ -184,6 +184,18 @@ public class PostgresSyncRepository implements SyncRepository {
                 .list();
     }
 
+    @Override
+    public List<SyncSourceDto> findNationalityCapableCompletedSources() {
+        return jdbcClient.sql(SOURCE_SELECT + """
+                        WHERE r.status = 'completed'
+                          AND ss.provider_key IN ('my-raceresult', 'mylaps-sporthive', 'pdf-url', 'race-tracking')
+                        ORDER BY r.start_date DESC
+                        LIMIT 120
+                        """)
+                .query(this::mapSource)
+                .list();
+    }
+
     private SyncSourceDto mapSource(ResultSet rs, int rowNum) throws SQLException {
         return new SyncSourceDto(
                 rs.getObject("id", UUID.class),

@@ -148,4 +148,15 @@ class RaceSeriesAndSanityTest {
                 winner
         ).formatClock()).isEqualTo("01:40:00");
     }
+
+    @Test
+    void normalizesNationalityCodesToIoc() {
+        assertThat(ResultSanityValidator.normalizeNationality("bg")).isEqualTo("BUL");
+        assertThat(ResultSanityValidator.normalizeNationality("BGR")).isEqualTo("BUL");
+        assertThat(ResultSanityValidator.normalizeNationality("Bulgaria")).isEqualTo("BUL");
+        assertThat(ResultSanityValidator.normalizeNationality("ke")).isEqualTo("KEN");
+        assertThat(ResultSanityValidator.normalizeNationality("ETH")).isEqualTo("ETH");
+        assertThat(ResultSanityValidator.normalizeNationality("-")).isNull();
+        assertThat(ResultSanityValidator.normalizeNationality("  ")).isNull();
+    }
 }

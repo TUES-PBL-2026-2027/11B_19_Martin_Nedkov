@@ -7,6 +7,7 @@ import bg.runscore.domain.transliteration.BulgarianTransliterator;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -61,6 +62,59 @@ public final class ResultSanityValidator {
             "begach", "anonimen", "anonimen begach", "neizvesten", "neizvesten begach",
             "unknown", "unknown runner", "anonymous", "anonymous runner",
             "runner", "gost", "guest", "bez ime", "uchastnik", "participant", "n a", "none"
+    );
+
+    private static final Map<String, String> COUNTRY_TO_IOC = Map.ofEntries(
+            Map.entry("BG", "BUL"), Map.entry("BGR", "BUL"), Map.entry("BUL", "BUL"),
+            Map.entry("BULGARIA", "BUL"), Map.entry("БЪЛГАРИЯ", "BUL"),
+            Map.entry("KE", "KEN"), Map.entry("KENYA", "KEN"),
+            Map.entry("ET", "ETH"), Map.entry("ETHIOPIA", "ETH"),
+            Map.entry("MA", "MAR"), Map.entry("MOROCCO", "MAR"),
+            Map.entry("TR", "TUR"), Map.entry("TURKEY", "TUR"), Map.entry("TURKIYE", "TUR"),
+            Map.entry("GR", "GRE"), Map.entry("GREECE", "GRE"),
+            Map.entry("RO", "ROU"), Map.entry("ROMANIA", "ROU"),
+            Map.entry("RS", "SRB"), Map.entry("SERBIA", "SRB"),
+            Map.entry("MK", "MKD"), Map.entry("NORTH MACEDONIA", "MKD"),
+            Map.entry("UA", "UKR"), Map.entry("UKRAINE", "UKR"),
+            Map.entry("RU", "RUS"), Map.entry("RUSSIA", "RUS"),
+            Map.entry("HU", "HUN"), Map.entry("HUNGARY", "HUN"),
+            Map.entry("GB", "GBR"), Map.entry("UK", "GBR"), Map.entry("GREAT BRITAIN", "GBR"),
+            Map.entry("US", "USA"), Map.entry("UNITED STATES", "USA"),
+            Map.entry("DE", "GER"), Map.entry("GERMANY", "GER"),
+            Map.entry("FR", "FRA"), Map.entry("FRANCE", "FRA"),
+            Map.entry("IT", "ITA"), Map.entry("ITALY", "ITA"),
+            Map.entry("ES", "ESP"), Map.entry("SPAIN", "ESP"),
+            Map.entry("PL", "POL"), Map.entry("POLAND", "POL"),
+            Map.entry("NL", "NED"), Map.entry("NETHERLANDS", "NED"),
+            Map.entry("BE", "BEL"), Map.entry("BELGIUM", "BEL"),
+            Map.entry("CH", "SUI"), Map.entry("SWITZERLAND", "SUI"),
+            Map.entry("AT", "AUT"), Map.entry("AUSTRIA", "AUT"),
+            Map.entry("CZ", "CZE"), Map.entry("CZECHIA", "CZE"),
+            Map.entry("SK", "SVK"), Map.entry("SLOVAKIA", "SVK"),
+            Map.entry("HR", "CRO"), Map.entry("CROATIA", "CRO"),
+            Map.entry("SI", "SLO"), Map.entry("SLOVENIA", "SLO"),
+            Map.entry("IL", "ISR"), Map.entry("ISRAEL", "ISR"),
+            Map.entry("MD", "MDA"), Map.entry("MOLDOVA", "MDA"),
+            Map.entry("BY", "BLR"), Map.entry("BELARUS", "BLR"),
+            Map.entry("UG", "UGA"), Map.entry("UGANDA", "UGA"),
+            Map.entry("TZ", "TAN"), Map.entry("TANZANIA", "TAN"),
+            Map.entry("ZA", "RSA"), Map.entry("SOUTH AFRICA", "RSA"),
+            Map.entry("ZW", "ZIM"), Map.entry("ZIMBABWE", "ZIM"),
+            Map.entry("ER", "ERI"), Map.entry("ERITREA", "ERI"),
+            Map.entry("PT", "POR"), Map.entry("PORTUGAL", "POR"),
+            Map.entry("SE", "SWE"), Map.entry("SWEDEN", "SWE"),
+            Map.entry("NO", "NOR"), Map.entry("NORWAY", "NOR"),
+            Map.entry("DK", "DEN"), Map.entry("DENMARK", "DEN"),
+            Map.entry("FI", "FIN"), Map.entry("FINLAND", "FIN"),
+            Map.entry("IE", "IRL"), Map.entry("IRELAND", "IRL"),
+            Map.entry("CY", "CYP"), Map.entry("CYPRUS", "CYP"),
+            Map.entry("AL", "ALB"), Map.entry("ALBANIA", "ALB"),
+            Map.entry("BA", "BIH"), Map.entry("BOSNIA", "BIH"),
+            Map.entry("ME", "MNE"), Map.entry("MONTENEGRO", "MNE"),
+            Map.entry("JP", "JPN"), Map.entry("JAPAN", "JPN"),
+            Map.entry("CA", "CAN"), Map.entry("CANADA", "CAN"),
+            Map.entry("AU", "AUS"), Map.entry("AUSTRALIA", "AUS"),
+            Map.entry("BR", "BRA"), Map.entry("BRAZIL", "BRA")
     );
 
     private ResultSanityValidator() {
@@ -289,6 +343,31 @@ public final class ResultSanityValidator {
             }
         }
         return chipTime;
+    }
+
+    /**
+     * Normalizes an ISO-2/IOC nationality code or country name (e.g. "BG", "BGR", "KE", "Bulgaria")
+     * into a 3-letter IOC code ("BUL", "KEN", ...). Returns null for blanks/placeholders.
+     */
+    public static String normalizeNationality(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw.trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", " ");
+        if (cleaned.equals("-") || cleaned.equals("--") || cleaned.equals("N/A") || cleaned.equals("NONE")) {
+            return null;
+        }
+        String mapped = COUNTRY_TO_IOC.get(cleaned);
+        if (mapped != null) {
+            return mapped;
+        }
+        if (cleaned.matches("^[A-Z]{3}$")) {
+            return cleaned;
+        }
+        if (cleaned.matches("^[A-Z]{2}$")) {
+            return cleaned;
+        }
+        return null;
     }
 
     /**

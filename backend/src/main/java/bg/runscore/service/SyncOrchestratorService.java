@@ -126,6 +126,23 @@ public class SyncOrchestratorService {
         return totalSynced;
     }
 
+    public int backfillRunnerNationalities() {
+        List<SyncSourceDto> sources = syncRepository.findNationalityCapableCompletedSources();
+        int totalProcessed = 0;
+        for (SyncSourceDto source : sources) {
+            try {
+                SyncRunDto run = executeSync(source, "scheduled");
+                if ("success".equalsIgnoreCase(run.status())) {
+                    totalProcessed += run.recordsProcessed();
+                }
+            } catch (Exception ex) {
+                log.warn("[NationalityBackfill] Failed syncing {} ({}): {}",
+                        source.raceName(), source.distanceLabel(), ex.getMessage());
+            }
+        }
+        return totalProcessed;
+    }
+
     private SyncRunDto executeSync(SyncSourceDto source, String triggerType) {
         OffsetDateTime startedAt = OffsetDateTime.now();
         TimingFeedProvider provider = providersByKey.get(source.providerKey());

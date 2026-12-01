@@ -16,7 +16,8 @@ public record ParsedResultRow(
         ResultStatus status,
         RaceTime finishTime,
         BigDecimal distanceAchievedKm,
-        Integer lapsCompleted
+        Integer lapsCompleted,
+        String nationality
 ) {
     public ParsedResultRow(
             String bibNumber,
@@ -28,6 +29,22 @@ public record ParsedResultRow(
             ResultStatus status,
             RaceTime finishTime
     ) {
-        this(bibNumber, fullName, gender, birthYear, club, category, status, finishTime, null, null);
+        this(bibNumber, fullName, gender, birthYear, club, category, status, finishTime, null, null, null);
+    }
+
+    public ParsedResultRow(
+            String bibNumber,
+            String fullName,
+            Gender gender,
+            Integer birthYear,
+            String club,
+            String category,
+            ResultStatus status,
+            RaceTime finishTime,
+            BigDecimal distanceAchievedKm,
+            Integer lapsCompleted
+    ) {
+        this(bibNumber, fullName, gender, birthYear, club, category, status, finishTime,
+                distanceAchievedKm, lapsCompleted, null);
     }
 }

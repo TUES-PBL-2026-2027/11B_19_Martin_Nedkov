@@ -89,7 +89,10 @@ public class PdfUrlFeedProvider implements TimingFeedProvider {
                         row.club(),
                         row.category(),
                         row.status(),
-                        row.finishTime()
+                        row.finishTime(),
+                        row.distanceAchievedKm(),
+                        row.lapsCompleted(),
+                        row.nationality()
                 ));
             }
         }

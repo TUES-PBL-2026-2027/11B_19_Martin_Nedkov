@@ -201,6 +201,13 @@ public class TimingService {
                 runnersCreated++;
             }
 
+            if (row.nationality() != null) {
+                String normalizedNat = ResultSanityValidator.normalizeNationality(row.nationality());
+                if (normalizedNat != null) {
+                    runnerRepository.updateNationalityIfMissing(runner.getId(), normalizedNat);
+                }
+            }
+
             validated.add(new ValidatedImportRow(row, runner));
             validRunnerIds.add(runner.getId());
         }

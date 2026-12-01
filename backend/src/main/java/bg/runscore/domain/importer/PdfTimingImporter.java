@@ -63,13 +63,13 @@ public class PdfTimingImporter implements TimingImporter {
     // Structured MYLAPS / Sofia Marathon tabular row before Time:
     // e.g. "1 SHEDRACK KIPTOO KIMAIYO 5 Male KEN 1992" or "1 Marinela Nineva 2249 Female BUL"
     private static final Pattern MYLAPS_ROW_BEFORE_TIME = Pattern.compile(
-            "^(\\d{1,5})\\.?\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s*(\\d{1,6})(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}\\d])(Male|Female))\\b(?:\\s+[A-Z]{2,3})?(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            "^(\\d{1,5})\\.?\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)\\s*(\\d{1,6})(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}\\d])(Male|Female))\\b(?:\\s+([A-Z]{2,3}))?(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
             Pattern.UNICODE_CASE
     );
     // Structured Sofia 2023 10K row before Time:
     // e.g. "1 3821 BUL Ivo Balabanov Male" or "5 3891 BUL Stilian AleksandrovMale"
     private static final Pattern BIB_NAT_NAME_BEFORE_TIME = Pattern.compile(
-            "^(\\d{1,5})\\.?\\s+(\\d{1,6})\\s+[A-Z]{2,3}\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}])(Male|Female))\\b(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
+            "^(\\d{1,5})\\.?\\s+(\\d{1,6})\\s+([A-Z]{2,3})\\s+([\\p{L}][\\p{L}'\\-.\\s]{2,}?)(?:\\s+(?i:(Male|Female|M|F|W|М|Ж))|(?<=[\\p{L}])(Male|Female))\\b(?:\\s+(19\\d{2}|20[0-1]\\d))?\\s*$",
             Pattern.UNICODE_CASE
     );
 
@@ -171,11 +171,12 @@ public class PdfTimingImporter implements TimingImporter {
                 String mBib = mylapsMatcher.group(3).trim();
                 String genderStr = mylapsMatcher.group(4) != null ? mylapsMatcher.group(4) : mylapsMatcher.group(5);
                 Gender mGender = parseGender(genderStr);
-                Integer mBirthYear = mylapsMatcher.group(6) != null ? Integer.parseInt(mylapsMatcher.group(6)) : null;
+                String mNationality = ResultSanityValidator.normalizeNationality(mylapsMatcher.group(6));
+                Integer mBirthYear = mylapsMatcher.group(7) != null ? Integer.parseInt(mylapsMatcher.group(7)) : null;
                 String norm = BulgarianTransliterator.normalizeName(mName);
                 if (!norm.isEmpty() && seenRunners.add(norm)) {
                     String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
-                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime));
+                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime, null, null, mNationality));
                 }
                 continue;
             }
@@ -189,14 +190,15 @@ public class PdfTimingImporter implements TimingImporter {
                     officialWinnerTime = finishTime;
                 }
                 String mBib = bibNatMatcher.group(2).trim();
-                String mName = bibNatMatcher.group(3).replaceAll("\\s+", " ").trim();
-                String genderStr = bibNatMatcher.group(4) != null ? bibNatMatcher.group(4) : bibNatMatcher.group(5);
+                String mNationality = ResultSanityValidator.normalizeNationality(bibNatMatcher.group(3));
+                String mName = bibNatMatcher.group(4).replaceAll("\\s+", " ").trim();
+                String genderStr = bibNatMatcher.group(5) != null ? bibNatMatcher.group(5) : bibNatMatcher.group(6);
                 Gender mGender = parseGender(genderStr);
-                Integer mBirthYear = bibNatMatcher.group(6) != null ? Integer.parseInt(bibNatMatcher.group(6)) : null;
+                Integer mBirthYear = bibNatMatcher.group(7) != null ? Integer.parseInt(bibNatMatcher.group(7)) : null;
                 String norm = BulgarianTransliterator.normalizeName(mName);
                 if (!norm.isEmpty() && seenRunners.add(norm)) {
                     String sBib = (!mBib.isEmpty() && seenBibs.add(mBib)) ? mBib : null;
-                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime));
+                    rows.add(new ParsedResultRow(sBib, mName, mGender, mBirthYear, null, mGender.getDbValue(), ResultStatus.FINISHED, finishTime, null, null, mNationality));
                 }
                 continue;
             }
@@ -253,7 +255,10 @@ public class PdfTimingImporter implements TimingImporter {
                     .replaceAll("\\s+", " ")
                     .trim();
             String club = null;
-            if (afterName.length() >= 2 && afterName.length() <= 60 && !afterName.matches("^[A-Z]{2,3}$")) {
+            String nationality = null;
+            if (afterName.matches("^[A-Z]{2,3}$")) {
+                nationality = ResultSanityValidator.normalizeNationality(afterName);
+            } else if (afterName.length() >= 2 && afterName.length() <= 60) {
                 club = afterName;
             }
 
@@ -267,7 +272,10 @@ public class PdfTimingImporter implements TimingImporter {
                     club,
                     gender.getDbValue(),
                     ResultStatus.FINISHED,
-                    finishTime
+                    finishTime,
+                    null,
+                    null,
+                    nationality
             ));
         }
 

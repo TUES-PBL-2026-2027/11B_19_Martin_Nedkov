@@ -201,7 +201,10 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                         row.club(),
                         row.category(),
                         row.status(),
-                        row.finishTime()
+                        row.finishTime(),
+                        row.distanceAchievedKm(),
+                        row.lapsCompleted(),
+                        row.nationality()
                 ));
             }
         }
@@ -727,6 +730,12 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             category = gender.getDbValue();
         }
 
+        String nationality = null;
+        int natIdx = findNationalityHintIndex(fieldHints);
+        if (natIdx >= 0 && natIdx < cells.size()) {
+            nationality = ResultSanityValidator.normalizeNationality(cells.get(natIdx));
+        }
+
         return new ParsedResultRow(
                 safeBib,
                 fullName,
@@ -735,7 +744,10 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 club,
                 category,
                 ResultStatus.FINISHED,
-                finishTime
+                finishTime,
+                null,
+                null,
+                nationality
         );
     }
 
@@ -769,6 +781,24 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                 if (h.contains(needle)) {
                     return i;
                 }
+            }
+        }
+        return -1;
+    }
+
+    private int findNationalityHintIndex(List<String> hints) {
+        String[] needles = {"nation", "country", "ioc", "nationality"};
+        for (String needle : needles) {
+            for (int i = 0; i < hints.size(); i++) {
+                if (hints.get(i).contains(needle)) {
+                    return i;
+                }
+            }
+        }
+        for (int i = 0; i < hints.size(); i++) {
+            String h = hints.get(i).trim();
+            if (h.equals("nat") || h.startsWith("nat.") || h.endsWith(".nat")) {
+                return i;
             }
         }
         return -1;

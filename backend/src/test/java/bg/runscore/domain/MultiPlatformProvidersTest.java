@@ -223,6 +223,7 @@ class MultiPlatformProvidersTest {
         List<ParsedResultRow> rtRows = rt.parseResultsHtml(rtHtml);
         assertThat(rtRows).hasSize(1);
         assertThat(rtRows.get(0).fullName()).isEqualTo("Kristiyan Ivanov");
+        assertThat(rtRows.get(0).nationality()).isEqualTo("BUL");
 
         // Verify TimingService.importParsedRows(..., replaceExisting=true) prunes stale runners
         var raceRepo = org.mockito.Mockito.mock(bg.runscore.repository.RaceRepository.class);

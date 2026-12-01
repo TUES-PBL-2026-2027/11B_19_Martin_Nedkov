@@ -261,6 +261,7 @@ public class RankingsService {
                       AND res.finish_time_ms IS NOT NULL
                       AND res.finish_time_ms > 0
                       AND run.is_hidden = FALSE
+                      AND (run.nationality IS NULL OR UPPER(run.nationality) = 'BUL')
                       AND run.gender = :gender
                       AND (%s)
                 %s    ORDER BY res.runner_id, res.finish_time_ms ASC, ra.start_date DESC

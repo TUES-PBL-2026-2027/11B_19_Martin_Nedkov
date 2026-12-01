@@ -1,6 +1,7 @@
 package bg.runscore.domain.sync;
 
 import bg.runscore.domain.importer.ParsedResultRow;
+import bg.runscore.domain.importer.ResultSanityValidator;
 import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.RaceTime;
 import bg.runscore.domain.model.ResultStatus;
@@ -41,6 +42,7 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
     );
     private static final Pattern TIME_PATTERN = Pattern.compile("\\b(\\d{1,2}:\\d{2}:\\d{2})\\b");
     private static final Pattern BIB_PATTERN = Pattern.compile("^\\s*(\\d{1,6})\\b");
+    private static final Pattern IOC_NAT_PATTERN = Pattern.compile("\\b([A-Z]{3})\\b");
     private static final Pattern CHECK_LAP_PATTERN = Pattern.compile("@\\s*(?:check|lap|loop|кръг)\\s*(\\d{1,4})\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern FRAGMENT_LAP_KM_PATTERN = Pattern.compile("lapKm=([0-9]+(?:\\.[0-9]+)?)", Pattern.CASE_INSENSITIVE);
 
@@ -214,6 +216,8 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
             Matcher bm = BIB_PATTERN.matcher(bibText);
             String bib = bm.find() ? bm.group(1) : null;
             String safeBib = (bib != null && seenBibs.add(bib)) ? bib : null;
+            Matcher natMatcher = IOC_NAT_PATTERN.matcher(bibText);
+            String nationality = natMatcher.find() ? ResultSanityValidator.normalizeNationality(natMatcher.group(1)) : null;
 
             // Cell 3 contains "M<br>1" or "F<br>1"
             String genderText = stripTags(rawCells.get(3).replaceAll("(?i)<br\\s*/?>", " ")).toUpperCase(Locale.ROOT);
@@ -237,7 +241,8 @@ public class RaceTrackingFeedProvider implements TimingFeedProvider {
                     resultStatus,
                     finishTime,
                     distanceAchievedKm,
-                    lapsCompleted
+                    lapsCompleted,
+                    nationality
             ));
         }
 
