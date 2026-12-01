@@ -421,7 +421,11 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
             String normLabel = normalizeGroupLabel(keyLabel);
 
             String matchedId = null;
-            if (keyNum != null && contestNamesById.containsKey(keyNum)) {
+            if (normalizedNameToId.containsKey(normLabel)) {
+                matchedId = normalizedNameToId.get(normLabel);
+                exactNameMatches++;
+            }
+            if (matchedId == null && keyNum != null && contestNamesById.containsKey(keyNum)) {
                 String expectedNorm = normalizeGroupLabel(contestNamesById.get(keyNum));
                 if (!expectedNorm.isEmpty() && (expectedNorm.equals(normLabel)
                         || normLabel.contains(expectedNorm)
@@ -429,10 +433,6 @@ public class RaceResultFeedProvider implements TimingFeedProvider {
                     matchedId = keyNum;
                     exactNameMatches++;
                 }
-            }
-            if (matchedId == null && normalizedNameToId.containsKey(normLabel)) {
-                matchedId = normalizedNameToId.get(normLabel);
-                exactNameMatches++;
             }
             if (matchedId == null) {
                 for (Map.Entry<String, String> ce : contestNamesById.entrySet()) {

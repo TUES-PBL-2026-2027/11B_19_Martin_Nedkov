@@ -250,6 +250,38 @@ public class TimingService {
         return new ImportCsvResponse(raceSlug, rows.size(), runnersCreated, resultsUpserted);
     }
 
+    /**
+     * Lightweight, non-transactional nationality backfill for existing runners.
+     * Updates only {@code runners.nationality} when missing so a single result row conflict
+     * can never roll back an entire race's nationality tags.
+     */
+    public int backfillNationalities(List<ParsedResultRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return 0;
+        }
+        int updated = 0;
+        for (ParsedResultRow row : rows) {
+            if (row.nationality() == null) {
+                continue;
+            }
+            String normalizedNat = ResultSanityValidator.normalizeNationality(row.nationality());
+            if (normalizedNat == null || ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
+                continue;
+            }
+            Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
+            String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
+            Optional<Runner> existing = runnerRepository.findBestMatch(normalizedName, row.gender(), safeBirthYear);
+            if (existing.isEmpty() && safeBirthYear != null) {
+                existing = runnerRepository.findBestMatch(normalizedName, row.gender(), null);
+            }
+            if (existing.isPresent()) {
+                runnerRepository.updateNationalityIfMissing(existing.get().getId(), normalizedNat);
+                updated++;
+            }
+        }
+        return updated;
+    }
+
     @Transactional
     public List<LiveStandingDto> recordLiveSplit(String raceSlug, RecordSplitRequest request) {
         Race race = raceRepository.findBySlug(raceSlug)

@@ -216,6 +216,19 @@ public class PostgresResultRepository implements ResultRepository {
             BigDecimal distanceAchievedKm,
             Integer lapsCompleted
     ) {
+        if (bibNumber != null && !bibNumber.isBlank()) {
+            jdbcClient.sql("""
+                            UPDATE results
+                            SET bib_number = NULL
+                            WHERE race_distance_id = :raceDistanceId
+                              AND bib_number = :bibNumber
+                              AND runner_id <> :runnerId
+                            """)
+                    .param("raceDistanceId", raceDistanceId)
+                    .param("bibNumber", bibNumber)
+                    .param("runnerId", runnerId)
+                    .update();
+        }
         jdbcClient.sql("""
                         INSERT INTO results (
                             race_distance_id, runner_id, bib_number, status, finish_time_ms, category,

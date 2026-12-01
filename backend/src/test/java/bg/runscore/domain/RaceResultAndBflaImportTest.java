@@ -126,5 +126,27 @@ class RaceResultAndBflaImportTest {
         List<ParsedResultRow> liveRows = raceResultProvider.parseResultListJson(liveSplitJson);
         assertThat(liveRows).hasSize(1);
         assertThat(liveRows.get(0).fullName()).isEqualTo("Lyubomir IVANOV");
+
+        // Ensure "#1_Marathon" matches contest "4" ("Marathon") rather than contest "1" ("Half Marathon")
+        String sofiaMarathonJson = """
+                {
+                  "DataFields": ["BIB", "ID", "WithStatus([GenderRank.p])", "FLNAME", "YEAR", "NATION.IOCNAME", "CLUB", "Finish.GUN", "Finish.CHIP"],
+                  "data": {
+                    "#1_Marathon": {
+                      "#2_Male": [
+                        ["3", "6431", "1.", "Kennedy Kipkemoi RONO", "1989", "KEN", "", "2:15:21", "2:15:21"]
+                      ]
+                    }
+                  }
+                }
+                """;
+        List<ParsedResultRow> marathonRows = raceResultProvider.parseResultListJson(
+                sofiaMarathonJson,
+                java.util.Set.of("4"),
+                java.util.Map.of("1", "Half Marathon", "4", "Marathon")
+        );
+        assertThat(marathonRows).hasSize(1);
+        assertThat(marathonRows.get(0).fullName()).isEqualTo("Kennedy Kipkemoi RONO");
+        assertThat(marathonRows.get(0).nationality()).isEqualTo("KEN");
     }
 }

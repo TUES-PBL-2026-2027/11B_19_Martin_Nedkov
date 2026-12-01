@@ -128,19 +128,34 @@ public class SyncOrchestratorService {
 
     public int backfillRunnerNationalities() {
         List<SyncSourceDto> sources = syncRepository.findNationalityCapableCompletedSources();
-        int totalProcessed = 0;
+        int totalUpdated = 0;
         for (SyncSourceDto source : sources) {
+            TimingFeedProvider provider = providersByKey.get(source.providerKey());
+            if (provider == null) {
+                continue;
+            }
             try {
-                SyncRunDto run = executeSync(source, "scheduled");
-                if ("success".equalsIgnoreCase(run.status())) {
-                    totalProcessed += run.recordsProcessed();
+                SyncContext context = new SyncContext(
+                        source.id(),
+                        source.raceSlug(),
+                        source.raceDistanceId(),
+                        source.sourceUrl(),
+                        List.of(),
+                        List.of()
+                );
+                SyncPayload payload = provider.fetchUpdates(context);
+                if (!payload.finalResults().isEmpty()) {
+                    int updated = timingService.backfillNationalities(payload.finalResults());
+                    totalUpdated += updated;
+                    log.info("[NationalityBackfill] {} ({}) -> tagged {} runner nationalities",
+                            source.raceName(), source.distanceLabel(), updated);
                 }
             } catch (Exception ex) {
                 log.warn("[NationalityBackfill] Failed syncing {} ({}): {}",
                         source.raceName(), source.distanceLabel(), ex.getMessage());
             }
         }
-        return totalProcessed;
+        return totalUpdated;
     }
 
     private SyncRunDto executeSync(SyncSourceDto source, String triggerType) {
