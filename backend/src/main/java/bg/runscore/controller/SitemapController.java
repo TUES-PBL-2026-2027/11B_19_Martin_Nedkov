@@ -61,7 +61,7 @@ public class SitemapController {
                         SELECT slug, updated_at
                         FROM runners
                         WHERE is_hidden = FALSE
-                          AND (user_id IS NOT NULL OR races_count >= 2)
+                          AND user_id IS NOT NULL
                         ORDER BY races_count DESC, updated_at DESC
                         LIMIT 1500
                         """)
@@ -98,6 +98,8 @@ public class SitemapController {
         appendUrl(sb, cleanBase + "/races", today, "daily", "0.9");
         appendUrl(sb, cleanBase + "/rankings", today, "daily", "0.9");
         appendUrl(sb, cleanBase + "/runners", today, "daily", "0.9");
+        appendUrl(sb, cleanBase + "/privacy", today, "monthly", "0.3");
+        appendUrl(sb, cleanBase + "/terms", today, "monthly", "0.3");
 
         for (SitemapEntry entry : raceEntries) {
             appendUrl(sb, cleanBase + entry.path(), entry.lastMod(), entry.changeFreq(), entry.priority());

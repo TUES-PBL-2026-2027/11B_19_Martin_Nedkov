@@ -42,6 +42,16 @@ public final class ResultSanityValidator {
             "маратон", "трейл", "крос", "ultra", "ултра", "sprint", "спринт"
     );
 
+    private static final List<String> YOUTH_OR_KIDS_KEYWORDS = List.of(
+            "kids", "child", "children", "junior", "youth",
+            "детск", "деца", "юнош", "девойк", "момчет", "момичет",
+            "учениц", "малки", "бебе", "под 18", "до 18", "under 18",
+            "under-18", "<18", "< 18", "0-17"
+    );
+
+    private static final Pattern UNDER_AGE_TOKEN = Pattern.compile("^u(\\d{1,2})$");
+    private static final Pattern GENDER_YOUTH_TOKEN = Pattern.compile("^[mfмж](\\d{1,2})$");
+
     private static final Pattern NON_LETTER_DIGIT = Pattern.compile("[^a-zа-я0-9]+", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private static final long MAX_PLAUSIBLE_TIME_MS = 72L * 3600L * 1000L; // 72 hours (even 200+ km ultras)
@@ -137,6 +147,63 @@ public final class ResultSanityValidator {
      */
     public static boolean hasNonRunningSportKeyword(String title) {
         return isNonRunningRoute(title);
+    }
+
+    /**
+     * Returns true if a race distance label or age category represents a kids' or minor (<18) division.
+     * Deliberately avoids matching adult ranges such as "M18-29", "F18-39", or "18+".
+     */
+    public static boolean isYouthOrKidsCategory(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String kw : YOUTH_OR_KIDS_KEYWORDS) {
+            if (lower.contains(kw)) {
+                return true;
+            }
+        }
+        for (String token : NON_LETTER_DIGIT.split(lower)) {
+            if (token.equals("kid") || token.equals("kids")) {
+                return true;
+            }
+            var underMatcher = UNDER_AGE_TOKEN.matcher(token);
+            if (underMatcher.matches()) {
+                int maxAge = Integer.parseInt(underMatcher.group(1));
+                if (maxAge <= 18) {
+                    return true;
+                }
+            }
+            var genderYouthMatcher = GENDER_YOUTH_TOKEN.matcher(token);
+            if (genderYouthMatcher.matches()) {
+                int age = Integer.parseInt(genderYouthMatcher.group(1));
+                if (age > 0 && age < 18) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if a runner's birth year indicates they are under 18 in the given reference year.
+     */
+    public static boolean isMinorBirthYear(Integer birthYear, int referenceYear) {
+        return birthYear != null && (referenceYear - birthYear) < 18;
+    }
+
+    /**
+     * GDPR Recital 38 & CPDP protection: excludes minors (<18) and kids' races from public ingestion.
+     */
+    public static boolean isMinorResult(
+            String distanceLabel,
+            String category,
+            Integer birthYear,
+            int referenceYear
+    ) {
+        return isYouthOrKidsCategory(distanceLabel)
+                || isYouthOrKidsCategory(category)
+                || isMinorBirthYear(birthYear, referenceYear);
     }
 
     /**

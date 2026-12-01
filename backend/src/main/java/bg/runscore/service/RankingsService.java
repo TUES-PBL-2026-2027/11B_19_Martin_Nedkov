@@ -212,7 +212,7 @@ public class RankingsService {
                     row.runnerSlug(),
                     row.runnerName(),
                     row.gender(),
-                    row.birthYear(),
+                    null,
                     row.club(),
                     row.city(),
                     row.raceSlug(),

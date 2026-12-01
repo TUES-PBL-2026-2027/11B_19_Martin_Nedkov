@@ -13,7 +13,10 @@ import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
 import bg.runscore.dto.GpxClaimRequest;
 import bg.runscore.dto.ManualClaimRequest;
+import bg.runscore.dto.PrivacyRemovalRequestDto;
+import bg.runscore.dto.PrivacyRemovalRequestPayload;
 import bg.runscore.dto.ReviewClaimRequest;
+import bg.runscore.dto.ReviewPrivacyRemovalRequest;
 import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.RunnerPbDto;
@@ -28,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -283,6 +287,58 @@ public class RunnerService {
         return runnerRepository.findClaimRequestById(claimId).orElseThrow();
     }
 
+    @Transactional
+    public PrivacyRemovalRequestDto submitPrivacyRemovalRequest(String slug, PrivacyRemovalRequestPayload request) {
+        Runner runner = findRunnerOrThrow(slug);
+        if (runner.isHidden()) {
+            throw new IllegalArgumentException("This runner profile is already hidden.");
+        }
+        String normalizedEmail = request.requesterEmail().trim().toLowerCase(Locale.ROOT);
+        if (runnerRepository.hasPendingPrivacyRemovalRequest(runner.getId(), normalizedEmail)) {
+            throw new IllegalArgumentException(
+                    "A privacy removal request for this profile from this email is already pending."
+            );
+        }
+
+        UUID requestId = runnerRepository.insertPrivacyRemovalRequest(
+                runner.getId(),
+                request.requesterName().trim(),
+                normalizedEmail,
+                blankToNull(request.reason())
+        );
+        return runnerRepository.findPrivacyRemovalRequestById(requestId).orElseThrow();
+    }
+
+    public List<PrivacyRemovalRequestDto> listPrivacyRemovalRequests(String status) {
+        return runnerRepository.findPrivacyRemovalRequests(status);
+    }
+
+    @Transactional
+    public PrivacyRemovalRequestDto reviewPrivacyRemovalRequest(
+            UUID requestId,
+            ReviewPrivacyRemovalRequest request,
+            AuthenticatedUser reviewer
+    ) {
+        PrivacyRemovalRequestDto existing = runnerRepository.findPrivacyRemovalRequestById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Privacy removal request not found: " + requestId));
+        if (!"pending".equalsIgnoreCase(existing.status())) {
+            throw new IllegalArgumentException("This privacy removal request has already been reviewed");
+        }
+
+        String note = blankToNull(request.reviewerNote());
+        if (request.approve()) {
+            runnerRepository.updatePrivacy(existing.runnerId(), true);
+            runnerRepository.updatePrivacyRemovalRequestStatus(requestId, "approved", note, reviewer.userId());
+            runnerRepository.approveOtherPendingPrivacyRequestsForRunner(
+                    existing.runnerId(), requestId, reviewer.userId()
+            );
+        } else {
+            runnerRepository.updatePrivacyRemovalRequestStatus(requestId, "rejected", note, reviewer.userId());
+        }
+
+        return runnerRepository.findPrivacyRemovalRequestById(requestId).orElseThrow();
+    }
+
     public static boolean matchesBibOrFiveKmId(String rawInput, List<RunnerHistoryDto> history) {
         if (rawInput == null || rawInput.isBlank() || history == null || history.isEmpty()) {
             return false;
@@ -348,7 +404,7 @@ public class RunnerService {
                 runner.getSlug(),
                 runner.getDisplayName(),
                 runner.getGender().getDbValue(),
-                runner.isHidden() ? null : runner.getBirthYear(),
+                ownedByCurrentUser ? runner.getBirthYear() : null,
                 runner.isHidden() ? null : runner.getCity(),
                 runner.getDisplayClub(),
                 runner.getDisplayBio(),
@@ -431,7 +487,7 @@ public class RunnerService {
                 runner.getSlug(),
                 runner.getDisplayName(),
                 runner.getGender().getDbValue(),
-                runner.isHidden() ? null : runner.getBirthYear(),
+                null,
                 runner.isHidden() ? null : runner.getCity(),
                 runner.getDisplayClub(),
                 runner.isHidden(),

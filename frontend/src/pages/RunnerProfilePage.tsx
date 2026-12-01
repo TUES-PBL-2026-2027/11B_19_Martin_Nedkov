@@ -71,11 +71,12 @@ export function RunnerProfilePage() {
   const [showAddPr, setShowAddPr] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showClaimModal, setShowClaimModal] = useState(false);
+  const [showRemovalModal, setShowRemovalModal] = useState(false);
   const [showStravaGuide, setShowStravaGuide] = useState(false);
   const [sharePayload, setSharePayload] = useState<StoryCardPayload | null>(null);
 
   const runnerJsonLd = useMemo(() => {
-    if (!profile || profile.hidden) return null;
+    if (!profile || profile.hidden || !profile.claimed) return null;
     return {
       '@context': 'https://schema.org',
       '@type': 'Person',
@@ -96,6 +97,7 @@ export function RunnerProfilePage() {
         : 'Official Bulgarian athlete running profile and race history on RunHub.',
     canonicalPath: `/runners/${slug}`,
     jsonLd: runnerJsonLd,
+    noIndex: !profile || profile.hidden || !profile.claimed,
   });
 
   const loadAll = async (preserveError = false) => {
@@ -367,7 +369,9 @@ export function RunnerProfilePage() {
                 <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-bold text-neutral-700">
                   {profile.gender}
                 </span>
-                {profile.birthYear && <span>Born {profile.birthYear}</span>}
+                {isOwner && profile.birthYear && (
+                  <span className="text-xs text-neutral-500">Born {profile.birthYear} (private)</span>
+                )}
                 {profile.club && (
                   <span className="inline-flex items-center gap-1">
                     <Users className="h-4 w-4 text-neutral-400" /> {profile.club}
@@ -436,6 +440,15 @@ export function RunnerProfilePage() {
                   {profile.hidden ? 'Restore public profile' : 'Hide profile (GDPR)'}
                 </button>
               </>
+            )}
+            {!isOwner && !profile.hidden && (
+              <button
+                type="button"
+                onClick={() => setShowRemovalModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-bold text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+              >
+                <Shield className="h-3.5 w-3.5 text-neutral-500" /> Request removal (GDPR)
+              </button>
             )}
           </div>
         </div>
@@ -842,6 +855,19 @@ export function RunnerProfilePage() {
             setProfile(updated);
             setShowEditProfile(false);
             setNotice('Profile updated.');
+          }}
+        />
+      )}
+
+      {showRemovalModal && (
+        <PrivacyRemovalModal
+          profile={profile}
+          onClose={() => setShowRemovalModal(false)}
+          onSubmitted={() => {
+            setShowRemovalModal(false);
+            setNotice(
+              'Your GDPR removal request has been recorded. An administrator will review and hide this profile shortly.'
+            );
           }}
         />
       )}
@@ -1497,6 +1523,132 @@ function ClaimProfileModal({
             </button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function PrivacyRemovalModal({
+  profile,
+  onClose,
+  onSubmitted,
+}: {
+  profile: RunnerProfile;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const [requesterName, setRequesterName] = useState('');
+  const [requesterEmail, setRequesterEmail] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.submitPrivacyRemovalRequest(profile.slug, {
+        requesterName,
+        requesterEmail,
+        reason,
+      });
+      onSubmitted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to submit GDPR removal request');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield className="h-5 w-5 text-[#FC4C02]" />
+            <h2 className="text-lg font-extrabold text-neutral-900">Request Data Removal (GDPR)</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <p className="mt-2 text-xs leading-relaxed text-neutral-600">
+          Are you <span className="font-bold text-neutral-900">{profile.displayName}</span>? You can
+          object to processing and request hiding this profile under GDPR Art. 17 &amp; 21{' '}
+          <span className="font-semibold text-neutral-800">without creating an account</span>. See
+          our{' '}
+          <Link to="/privacy" className="font-semibold text-[#FC4C02] hover:underline">
+            Privacy Policy
+          </Link>
+          .
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          {error && (
+            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </p>
+          )}
+          <div>
+            <label className="text-xs font-semibold text-neutral-700">Your full name</label>
+            <input
+              required
+              maxLength={120}
+              value={requesterName}
+              onChange={(e) => setRequesterName(e.target.value)}
+              placeholder={profile.displayName}
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-neutral-700">Contact email</label>
+            <input
+              type="email"
+              required
+              maxLength={180}
+              value={requesterEmail}
+              onChange={(e) => setRequesterEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-neutral-700">
+              Reason or details <span className="font-normal text-neutral-400">(optional)</span>
+            </label>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Please hide my name and race history from public display."
+              className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-[#FC4C02]"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-xl bg-[#FC4C02] px-4 py-2 text-sm font-bold text-white hover:bg-[#E04300] disabled:opacity-60"
+            >
+              {busy ? 'Submitting...' : 'Submit GDPR request'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

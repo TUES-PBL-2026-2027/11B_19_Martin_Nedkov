@@ -9,6 +9,7 @@ import {
   Power,
   Radio,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Upload,
   XCircle,
@@ -24,6 +25,7 @@ import type {
   DataQualityAudit,
   ImportCsvResponse,
   LiveStanding,
+  PrivacyRemovalRequest,
   RaceDetail,
   RaceSummary,
   SyncProvider,
@@ -47,10 +49,13 @@ export function TimingHubPage() {
   const [races, setRaces] = useState<RaceSummary[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(searchParams.get('race') ?? '');
   const [raceDetail, setRaceDetail] = useState<RaceDetail | null>(null);
-  const [tab, setTab] = useState<'auto' | 'live' | 'csv' | 'claims' | 'audit'>('auto');
+  const [tab, setTab] = useState<'auto' | 'live' | 'csv' | 'claims' | 'gdpr' | 'audit'>('auto');
   const [claimRequests, setClaimRequests] = useState<ClaimRequest[]>([]);
   const [claimStatusFilter, setClaimStatusFilter] = useState<'pending' | 'all'>('pending');
   const [claimFeedback, setClaimFeedback] = useState<string | null>(null);
+  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRemovalRequest[]>([]);
+  const [privacyStatusFilter, setPrivacyStatusFilter] = useState<'pending' | 'all'>('pending');
+  const [privacyFeedback, setPrivacyFeedback] = useState<string | null>(null);
   const [auditReport, setAuditReport] = useState<DataQualityAudit | null>(null);
   const [auditFilter, setAuditFilter] = useState<string>('all');
   const [auditLoading, setAuditLoading] = useState(false);
@@ -80,17 +85,19 @@ export function TimingHubPage() {
 
   const loadSyncData = async () => {
     try {
-      const [prov, src, runs, claims, bf] = await Promise.all([
+      const [prov, src, runs, claims, privReqs, bf] = await Promise.all([
         api.listSyncProviders(),
         api.listSyncSources(),
         api.listSyncRuns(15),
         api.listClaimRequests(claimStatusFilter),
+        api.listPrivacyRemovalRequests(privacyStatusFilter),
         api.getBackfillStatus().catch(() => null),
       ]);
       setProviders(prov);
       setSyncSources(src);
       setSyncRuns(runs);
       setClaimRequests(claims);
+      setPrivacyRequests(privReqs);
       if (bf) setBackfillStatus(bf);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load sync sources');
@@ -104,6 +111,14 @@ export function TimingHubPage() {
       .then(setClaimRequests)
       .catch(() => {});
   }, [canManageRaces, claimStatusFilter]);
+
+  useEffect(() => {
+    if (!canManageRaces) return;
+    void api
+      .listPrivacyRemovalRequests(privacyStatusFilter)
+      .then(setPrivacyRequests)
+      .catch(() => {});
+  }, [canManageRaces, privacyStatusFilter]);
 
   const handleRunAudit = async () => {
     setAuditLoading(true);
@@ -131,6 +146,25 @@ export function TimingHubPage() {
       setClaimRequests(await api.listClaimRequests(claimStatusFilter));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to review claim request');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReviewPrivacyRequest = async (requestId: string, approve: boolean) => {
+    setBusy(true);
+    setError(null);
+    setPrivacyFeedback(null);
+    try {
+      const updated = await api.reviewPrivacyRemovalRequest(requestId, approve);
+      setPrivacyFeedback(
+        approve
+          ? `Approved GDPR removal and hid profile for ${updated.runnerName}.`
+          : `Rejected GDPR removal request for ${updated.runnerName}.`
+      );
+      setPrivacyRequests(await api.listPrivacyRemovalRequests(privacyStatusFilter));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to review GDPR removal request');
     } finally {
       setBusy(false);
     }
@@ -450,6 +484,20 @@ export function TimingHubPage() {
             {claimRequests.filter((c) => c.status === 'pending').length > 0 && (
               <span className="rounded-full bg-[#FC4C02] px-1.5 py-0.5 font-mono-time text-[10px] font-bold text-white">
                 {claimRequests.filter((c) => c.status === 'pending').length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('gdpr')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              tab === 'gdpr' ? 'bg-white text-neutral-900 shadow-xs' : 'text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5 text-[#FC4C02]" /> GDPR Requests
+            {privacyRequests.filter((r) => r.status === 'pending').length > 0 && (
+              <span className="rounded-full bg-[#FC4C02] px-1.5 py-0.5 font-mono-time text-[10px] font-bold text-white">
+                {privacyRequests.filter((r) => r.status === 'pending').length}
               </span>
             )}
           </button>
@@ -1128,6 +1176,111 @@ export function TimingHubPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleReviewClaim(req.id, false)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'gdpr' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-neutral-900">
+                GDPR Removal &amp; Opt-Out Requests
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Public Art. 17 &amp; 21 data removal requests submitted without requiring a user account.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-neutral-100 p-1">
+              {(['pending', 'all'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setPrivacyStatusFilter(st)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition ${
+                    privacyStatusFilter === st
+                      ? 'bg-white text-neutral-900 shadow-xs'
+                      : 'text-neutral-500 hover:text-neutral-900'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {privacyFeedback && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+              {privacyFeedback}
+            </div>
+          )}
+
+          <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            {privacyRequests.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-neutral-500">
+                No {privacyStatusFilter === 'pending' ? 'pending ' : ''}GDPR removal requests right now.
+              </div>
+            ) : (
+              privacyRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/runners/${req.runnerSlug}`}
+                        className="text-sm font-extrabold text-neutral-900 hover:text-[#FC4C02]"
+                      >
+                        {req.runnerName}
+                      </Link>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          req.status === 'approved'
+                            ? 'bg-emerald-50 text-[#15803D]'
+                            : req.status === 'rejected'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-[#B45309]'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-neutral-500">
+                      Requested by <span className="font-semibold text-neutral-800">{req.requesterName}</span>{' '}
+                      ({req.requesterEmail}) · {new Date(req.createdAt).toLocaleString('en-GB')}
+                    </div>
+                    {req.reason && (
+                      <p className="rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
+                        {req.reason}
+                      </p>
+                    )}
+                  </div>
+
+                  {req.status === 'pending' && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReviewPrivacyRequest(req.id, true)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Hide
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReviewPrivacyRequest(req.id, false)}
                         className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
                       >
                         <XCircle className="h-3.5 w-3.5" /> Reject

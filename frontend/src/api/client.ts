@@ -11,6 +11,7 @@ import type {
   ImportCsvResponse,
   LeaderboardEntry,
   LiveStanding,
+  PrivacyRemovalRequest,
   RaceDetail,
   RaceSummary,
   RankingsResponse,
@@ -347,6 +348,43 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ hidden }),
     });
+  },
+
+  submitPrivacyRemovalRequest(
+    slug: string,
+    payload: { requesterName: string; requesterEmail: string; reason?: string }
+  ): Promise<PrivacyRemovalRequest> {
+    return request<PrivacyRemovalRequest>(
+      `/api/runners/${encodeURIComponent(slug)}/privacy-request`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          requesterName: payload.requesterName.trim(),
+          requesterEmail: payload.requesterEmail.trim(),
+          reason: payload.reason?.trim() || undefined,
+        }),
+      }
+    );
+  },
+
+  listPrivacyRemovalRequests(status = 'pending'): Promise<PrivacyRemovalRequest[]> {
+    return request<PrivacyRemovalRequest[]>(
+      `/api/runners/privacy-requests?status=${encodeURIComponent(status)}`
+    );
+  },
+
+  reviewPrivacyRemovalRequest(
+    requestId: string,
+    approve: boolean,
+    reviewerNote?: string
+  ): Promise<PrivacyRemovalRequest> {
+    return request<PrivacyRemovalRequest>(
+      `/api/runners/privacy-requests/${encodeURIComponent(requestId)}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ approve, reviewerNote: reviewerNote?.trim() || undefined }),
+      }
+    );
   },
 
   getStravaStatus(): Promise<StravaStatus> {

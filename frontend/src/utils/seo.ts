@@ -5,6 +5,7 @@ interface PageMetaOptions {
   description: string;
   canonicalPath?: string;
   jsonLd?: Record<string, unknown> | null;
+  noIndex?: boolean;
 }
 
 function upsertMeta(attrName: 'name' | 'property', attrValue: string, content: string) {
@@ -27,10 +28,11 @@ function upsertCanonical(href: string) {
   link.setAttribute('href', href);
 }
 
-export function usePageMeta({ title, description, canonicalPath, jsonLd }: PageMetaOptions) {
+export function usePageMeta({ title, description, canonicalPath, jsonLd, noIndex }: PageMetaOptions) {
   useEffect(() => {
     document.title = title;
     upsertMeta('name', 'description', description);
+    upsertMeta('name', 'robots', noIndex ? 'noindex, nofollow' : 'index, follow');
     upsertMeta('property', 'og:title', title);
     upsertMeta('property', 'og:description', description);
     upsertMeta('name', 'twitter:title', title);
@@ -55,5 +57,5 @@ export function usePageMeta({ title, description, canonicalPath, jsonLd }: PageM
     } else if (existingScript) {
       existingScript.remove();
     }
-  }, [title, description, canonicalPath, jsonLd]);
+  }, [title, description, canonicalPath, jsonLd, noIndex]);
 }

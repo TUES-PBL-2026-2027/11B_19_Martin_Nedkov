@@ -8,8 +8,11 @@ import bg.runscore.dto.CreatePersonalRecordRequest;
 import bg.runscore.dto.CreateRunnerRequest;
 import bg.runscore.dto.GpxClaimRequest;
 import bg.runscore.dto.ManualClaimRequest;
+import bg.runscore.dto.PrivacyRemovalRequestDto;
+import bg.runscore.dto.PrivacyRemovalRequestPayload;
 import bg.runscore.dto.PrivacyUpdateRequest;
 import bg.runscore.dto.ReviewClaimRequest;
+import bg.runscore.dto.ReviewPrivacyRemovalRequest;
 import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerProfileDto;
 import bg.runscore.dto.RunnerSummaryDto;
@@ -79,6 +82,34 @@ public class RunnerController {
     ) {
         AuthenticatedUser reviewer = jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
         return runnerService.reviewClaimRequest(claimId, request, reviewer);
+    }
+
+    @GetMapping("/privacy-requests")
+    public List<PrivacyRemovalRequestDto> listPrivacyRemovalRequests(
+            @RequestParam(defaultValue = "pending") String status,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return runnerService.listPrivacyRemovalRequests(status);
+    }
+
+    @PostMapping("/privacy-requests/{requestId}/review")
+    public PrivacyRemovalRequestDto reviewPrivacyRemovalRequest(
+            @PathVariable UUID requestId,
+            @Valid @RequestBody ReviewPrivacyRemovalRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        AuthenticatedUser reviewer = jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
+        return runnerService.reviewPrivacyRemovalRequest(requestId, request, reviewer);
+    }
+
+    @PostMapping("/{slug}/privacy-request")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PrivacyRemovalRequestDto submitPrivacyRemovalRequest(
+            @PathVariable String slug,
+            @Valid @RequestBody PrivacyRemovalRequestPayload request
+    ) {
+        return runnerService.submitPrivacyRemovalRequest(slug, request);
     }
 
     @PostMapping

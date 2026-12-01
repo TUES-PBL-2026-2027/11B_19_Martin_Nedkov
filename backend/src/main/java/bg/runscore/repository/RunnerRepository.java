@@ -4,6 +4,7 @@ import bg.runscore.domain.model.Gender;
 import bg.runscore.domain.model.Runner;
 import bg.runscore.domain.model.VerificationSource;
 import bg.runscore.dto.ClaimRequestDto;
+import bg.runscore.dto.PrivacyRemovalRequestDto;
 import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.RunnerPbDto;
@@ -95,6 +96,18 @@ public interface RunnerRepository {
     boolean updateClaimRequestStatus(UUID claimId, String status, String reviewerNote, UUID reviewedBy);
 
     void rejectOtherPendingClaimsForRunner(UUID runnerId, UUID approvedClaimId, UUID reviewedBy);
+
+    boolean hasPendingPrivacyRemovalRequest(UUID runnerId, String requesterEmail);
+
+    UUID insertPrivacyRemovalRequest(UUID runnerId, String requesterName, String requesterEmail, String reason);
+
+    List<PrivacyRemovalRequestDto> findPrivacyRemovalRequests(String status);
+
+    Optional<PrivacyRemovalRequestDto> findPrivacyRemovalRequestById(UUID requestId);
+
+    boolean updatePrivacyRemovalRequestStatus(UUID requestId, String status, String reviewerNote, UUID reviewedBy);
+
+    void approveOtherPendingPrivacyRequestsForRunner(UUID runnerId, UUID excludedRequestId, UUID reviewedBy);
 
     void updateProfile(UUID runnerId, Integer birthYear, String city, String club, String bio);
 

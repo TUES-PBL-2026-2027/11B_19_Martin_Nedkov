@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -101,7 +102,9 @@ public class TimingService {
     public ImportCsvResponse importParsedRows(String raceSlug, UUID raceDistanceId, List<ParsedResultRow> rows) {
         RaceDistance distance = raceRepository.findDistanceById(raceDistanceId).orElse(null);
         BigDecimal distanceKm = distance != null ? distance.getDistanceKm() : null;
+        String distanceLabel = distance != null ? distance.getLabel() : null;
         boolean isDistanceRanked = distance != null && distance.isDistanceRanked();
+        int currentYear = LocalDate.now().getYear();
 
         int runnersCreated = 0;
         int resultsUpserted = 0;
@@ -118,10 +121,12 @@ public class TimingService {
                     ? (row.distanceAchievedKm() != null || row.finishTime() != null)
                     : row.finishTime() != null;
             if (hasResultMetric) {
-                totalFinishedInBatch++;
-                if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
+                if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
+                        || ResultSanityValidator.isMinorResult(
+                                distanceLabel, row.category(), sanitizeBirthYear(row.birthYear()), currentYear)) {
                     continue;
                 }
+                totalFinishedInBatch++;
                 boolean plausible = isDistanceRanked
                         ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
                         : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.gender(), row.finishTime());
@@ -145,10 +150,12 @@ public class TimingService {
         }
 
         for (ParsedResultRow row : rows) {
+            Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
             boolean plausible = isDistanceRanked
                     ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
                     : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.gender(), row.finishTime());
             if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
+                    || ResultSanityValidator.isMinorResult(distanceLabel, row.category(), safeBirthYear, currentYear)
                     || ResultSanityValidator.isNonRunningRoute(row.category())
                     || !plausible) {
                 skippedImplausible++;
@@ -156,7 +163,6 @@ public class TimingService {
             }
 
             String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
-            Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
             Optional<Runner> existing = runnerRepository.findBestMatch(
                     normalizedName, row.gender(), safeBirthYear
             );

@@ -27,6 +27,8 @@ class SitemapControllerTest {
                 .contains("<loc>https://runscore-bg.vercel.app/races</loc>")
                 .contains("<loc>https://runscore-bg.vercel.app/rankings</loc>")
                 .contains("<loc>https://runscore-bg.vercel.app/runners</loc>")
+                .contains("<loc>https://runscore-bg.vercel.app/privacy</loc>")
+                .contains("<loc>https://runscore-bg.vercel.app/terms</loc>")
                 .contains("<loc>https://runscore-bg.vercel.app/races/sofia-marathon-2026</loc>")
                 .contains("<lastmod>2026-10-11</lastmod>")
                 .contains("<loc>https://runscore-bg.vercel.app/runners/ivan-petrov</loc>")

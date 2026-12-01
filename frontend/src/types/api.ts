@@ -393,3 +393,17 @@ export interface HomeOverview {
   upcomingRaces: RaceSummary[];
   recordHighlights: HomeRecordHighlight[];
 }
+
+export interface PrivacyRemovalRequest {
+  id: string;
+  runnerId: string;
+  runnerSlug: string;
+  runnerName: string;
+  requesterName: string;
+  requesterEmail: string;
+  reason: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewerNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
