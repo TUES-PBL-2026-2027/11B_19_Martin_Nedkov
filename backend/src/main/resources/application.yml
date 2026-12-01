@@ -36,4 +36,4 @@ app:
     resend-api-key: ${RESEND_API_KEY:}
     brevo-api-key: ${BREVO_API_KEY:}
     from-email: ${MAIL_FROM:RunHub Bulgaria <onboarding@resend.dev>}
-    privacy-notify-email: ${PRIVACY_NOTIFY_EMAIL:}
+    privacy-notify-email: ${PRIVACY_NOTIFY_EMAIL:runhub.bg.privacy@gmail.com}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '../utils/seo';
 
-const PRIVACY_EMAIL = import.meta.env.VITE_PRIVACY_EMAIL || 'privacy@runhub.bg';
+const PRIVACY_EMAIL = import.meta.env.VITE_PRIVACY_EMAIL || 'runhub.bg.privacy@gmail.com';
 const CONTROLLER_NAME = import.meta.env.VITE_CONTROLLER_NAME || 'RunHub България';
 
 export function TermsPage() {
