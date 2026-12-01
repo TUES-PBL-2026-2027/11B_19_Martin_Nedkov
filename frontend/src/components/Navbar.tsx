@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { RaceSummary, RunnerSummary } from '../types/api';
 import { BrandLogo } from './BrandLogo';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 export function Navbar() {
   const { pathname } = useLocation();
@@ -250,6 +251,7 @@ export function Navbar() {
             </nav>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <ThemeSwitcher />
               <button
                 type="button"
                 onClick={() => setMobileSearchOpen((v) => !v)}

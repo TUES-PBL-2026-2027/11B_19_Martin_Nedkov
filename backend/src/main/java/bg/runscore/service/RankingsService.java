@@ -123,51 +123,11 @@ public class RankingsService {
             return cached.value();
         }
 
-        StringBuilder sql = new StringBuilder("""
-                WITH best_per_runner AS (
-                    SELECT DISTINCT ON (res.runner_id)
-                           run.slug AS runner_slug,
-                           run.full_name AS runner_name,
-                           run.gender,
-                           run.birth_year,
-                           run.club,
-                           run.city,
-                           ra.slug AS race_slug,
-                           ra.name AS race_name,
-                           rd.label AS distance_label,
-                           rd.distance_km,
-                           res.finish_time_ms,
-                           format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
-                           format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km,
-                           ra.start_date AS achieved_date,
-                           COALESCE(ra.edition_year, EXTRACT(YEAR FROM ra.start_date)::INTEGER) AS edition_year
-                    FROM results res
-                    JOIN race_distances rd ON rd.id = res.race_distance_id
-                    JOIN races ra ON ra.id = rd.race_id
-                    JOIN runners run ON run.id = res.runner_id
-                    WHERE COALESCE(rd.ranking_mode, 'time') = 'time'
-                      AND res.status = 'finished'
-                      AND res.finish_time_ms IS NOT NULL
-                      AND res.finish_time_ms > 0
-                      AND run.is_hidden = FALSE
-                      AND run.gender = :gender
-                      AND """);
-        sql.append(category.getSqlPredicate()).append('\n');
-        if (year != null) {
-            sql.append("                      AND COALESCE(ra.edition_year, EXTRACT(YEAR FROM ra.start_date)::INTEGER) = :year\n");
-        }
-        sql.append("""
-                    ORDER BY res.runner_id, res.finish_time_ms ASC, ra.start_date DESC
-                )
-                SELECT *
-                FROM best_per_runner
-                ORDER BY finish_time_ms ASC, achieved_date ASC
-                LIMIT :fetchLimit
-                """);
+        String sql = buildRankingsSql(category, year);
 
-        JdbcClient.StatementSpec spec = jdbcClient.sql(sql.toString())
+        JdbcClient.StatementSpec spec = jdbcClient.sql(sql)
                 .param("gender", gender)
-                .param("fetchLimit", limit + 15);
+                .param("fetchLimit", limit + 40);
         if (year != null) {
             spec = spec.param("year", year);
         }
@@ -268,5 +228,47 @@ public class RankingsService {
             ));
         }
         return highlights;
+    }
+
+    public static String buildRankingsSql(DistanceCategory category, Integer year) {
+        String yearClause = year != null
+                ? "                      AND COALESCE(ra.edition_year, EXTRACT(YEAR FROM ra.start_date)::INTEGER) = :year\n"
+                : "";
+        return """
+                WITH best_per_runner AS (
+                    SELECT DISTINCT ON (res.runner_id)
+                           run.slug AS runner_slug,
+                           run.full_name AS runner_name,
+                           run.gender,
+                           run.birth_year,
+                           run.club,
+                           run.city,
+                           ra.slug AS race_slug,
+                           ra.name AS race_name,
+                           rd.label AS distance_label,
+                           rd.distance_km,
+                           res.finish_time_ms,
+                           format_duration_ms(res.finish_time_ms) AS finish_time_formatted,
+                           format_pace_per_km(res.finish_time_ms, rd.distance_km) AS pace_per_km,
+                           ra.start_date AS achieved_date,
+                           COALESCE(ra.edition_year, EXTRACT(YEAR FROM ra.start_date)::INTEGER) AS edition_year
+                    FROM results res
+                    JOIN race_distances rd ON rd.id = res.race_distance_id
+                    JOIN races ra ON ra.id = rd.race_id
+                    JOIN runners run ON run.id = res.runner_id
+                    WHERE COALESCE(rd.ranking_mode, 'time') = 'time'
+                      AND res.status = 'finished'
+                      AND res.finish_time_ms IS NOT NULL
+                      AND res.finish_time_ms > 0
+                      AND run.is_hidden = FALSE
+                      AND run.gender = :gender
+                      AND (%s)
+                %s    ORDER BY res.runner_id, res.finish_time_ms ASC, ra.start_date DESC
+                )
+                SELECT *
+                FROM best_per_runner
+                ORDER BY finish_time_ms ASC, achieved_date ASC
+                LIMIT :fetchLimit
+                """.formatted(category.getSqlPredicate(), yearClause);
     }
 }

@@ -1,4 +1,4 @@
-import { Calculator, Loader2, Medal, Trophy } from 'lucide-react';
+import { Calculator, Loader2, Medal, RotateCcw, Search, Trophy, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -88,6 +88,8 @@ export function RankingsPage() {
     rawYearParam && YEAR_PILLS.includes(rawYearParam) ? rawYearParam : 'All'
   );
   const [showConverter, setShowConverter] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [convKm, setConvKm] = useState<number>(5);
   const [convTime, setConvTime] = useState<string>('00:20:00');
@@ -105,7 +107,15 @@ export function RankingsPage() {
     if (isValidCategory(paramCat) && paramCat !== category) {
       setCategory(paramCat);
     }
-  }, [searchParams, category]);
+    const paramGender = searchParams.get('gender');
+    if ((paramGender === 'M' || paramGender === 'F') && paramGender !== gender) {
+      setGender(paramGender);
+    }
+    const paramYear = searchParams.get('year');
+    if (paramYear && YEAR_PILLS.includes(paramYear) && paramYear !== year) {
+      setYear(paramYear);
+    }
+  }, [searchParams, category, gender, year]);
 
   useEffect(() => {
     let active = true;
@@ -149,16 +159,43 @@ export function RankingsPage() {
     return () => {
       active = false;
     };
-  }, [category, gender, year]);
+  }, [category, gender, year, reloadTick]);
 
-  const handleCategoryChange = (nextCategory: RankingCategoryKey) => {
-    setCategory(nextCategory);
+  const updateUrlParams = (nextCategory: RankingCategoryKey, nextGender: 'M' | 'F', nextYear: string) => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('category', nextCategory);
+    nextParams.set('gender', nextGender);
+    if (nextYear === 'All') {
+      nextParams.delete('year');
+    } else {
+      nextParams.set('year', nextYear);
+    }
     setSearchParams(nextParams, { replace: true });
   };
 
+  const handleCategoryChange = (nextCategory: RankingCategoryKey) => {
+    setCategory(nextCategory);
+    updateUrlParams(nextCategory, gender, year);
+  };
+
+  const handleGenderChange = (nextGender: 'M' | 'F') => {
+    setGender(nextGender);
+    updateUrlParams(category, nextGender, year);
+  };
+
+  const handleYearChange = (nextYear: string) => {
+    setYear(nextYear);
+    updateUrlParams(category, gender, nextYear);
+  };
+
   const entries = data?.entries ?? [];
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const filteredEntries = normalizedFilter
+    ? entries.filter((entry) =>
+        [entry.runnerName, entry.club ?? '', entry.city ?? '', entry.raceName]
+          .some((field) => field.toLowerCase().includes(normalizedFilter))
+      )
+    : entries;
   const podium = entries.slice(0, 3);
 
   const parsedSeconds = parseTimeToSeconds(convTime);
@@ -329,7 +366,7 @@ export function RankingsPage() {
           <div className="inline-flex w-fit shrink-0 rounded-lg bg-neutral-100 p-0.5">
             <button
               type="button"
-              onClick={() => setGender('M')}
+              onClick={() => handleGenderChange('M')}
               className={`rounded-md px-3.5 py-1 text-xs font-bold transition ${
                 gender === 'M'
                   ? 'bg-white text-neutral-900 shadow-xs'
@@ -340,7 +377,7 @@ export function RankingsPage() {
             </button>
             <button
               type="button"
-              onClick={() => setGender('F')}
+              onClick={() => handleGenderChange('F')}
               className={`rounded-md px-3.5 py-1 text-xs font-bold transition ${
                 gender === 'F'
                   ? 'bg-white text-neutral-900 shadow-xs'
@@ -352,30 +389,61 @@ export function RankingsPage() {
           </div>
         </div>
 
-        <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto bg-neutral-50/60 px-3.5 py-2.5 sm:px-4">
-          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-            Year
-          </span>
-          {YEAR_PILLS.map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              onClick={() => setYear(yr)}
-              className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono-time text-xs font-semibold transition ${
-                year === yr
-                  ? 'bg-[#FC4C02] text-white'
-                  : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
-              }`}
-            >
-              {yr === 'All' ? 'All-Time' : yr}
-            </button>
-          ))}
+        <div className="flex flex-col gap-2.5 bg-neutral-50/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+          <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto">
+            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+              Year
+            </span>
+            {YEAR_PILLS.map((yr) => (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => handleYearChange(yr)}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono-time text-xs font-semibold transition ${
+                  year === yr
+                    ? 'bg-[#FC4C02] text-white'
+                    : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:text-neutral-900'
+                }`}
+              >
+                {yr === 'All' ? 'All-Time' : yr}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+            <input
+              type="text"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              placeholder="Filter athlete, club, race..."
+              className="w-full rounded-lg border border-neutral-200 bg-white py-1.5 pl-8 pr-7 text-xs text-neutral-900 placeholder-neutral-400 outline-none transition focus:border-[#FC4C02]"
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                onClick={() => setFilterQuery('')}
+                aria-label="Clear filter"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-bold text-red-700 transition hover:bg-neutral-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
       )}
 
@@ -391,24 +459,39 @@ export function RankingsPage() {
       ) : (
         <div className="space-y-4">
           {/* Podium Top 3 */}
-          {podium.length >= 2 && (
+          {podium.length >= 2 && !normalizedFilter && (
             <div className="grid gap-3 sm:grid-cols-3">
-              {podium.map((entry, idx) => (
-                <div
-                  key={entry.runnerSlug}
-                  className={`rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-                    idx === 0 ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-neutral-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="inline-flex items-center gap-1 font-extrabold text-neutral-700">
-                      {idx === 0 ? (
-                        <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                      ) : (
-                        <Medal className="h-3.5 w-3.5 text-neutral-400" />
-                      )}
+              {podium.map((entry, idx) => {
+                const cardAccent =
+                  idx === 0
+                    ? 'border-amber-300 ring-1 ring-amber-200/70'
+                    : idx === 1
+                      ? 'border-neutral-300 ring-1 ring-neutral-200/80'
+                      : 'border-orange-200 ring-1 ring-orange-200/60';
+                const medalBadge =
+                  idx === 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-extrabold text-[#B45309] ring-1 ring-amber-200">
+                      <Trophy className="h-3.5 w-3.5 text-amber-500" />
                       #{entry.rank}
                     </span>
+                  ) : idx === 1 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 font-extrabold text-neutral-700 ring-1 ring-neutral-200">
+                      <Medal className="h-3.5 w-3.5 text-neutral-400" />
+                      #{entry.rank}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 font-extrabold text-[#FC4C02] ring-1 ring-orange-200">
+                      <Medal className="h-3.5 w-3.5 text-[#FC4C02]" />
+                      #{entry.rank}
+                    </span>
+                  );
+                return (
+                <div
+                  key={entry.runnerSlug}
+                  className={`rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${cardAccent}`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    {medalBadge}
                     <span className="font-mono-time text-[11px] font-semibold text-neutral-400">
                       {entry.editionYear}
                     </span>
@@ -442,7 +525,8 @@ export function RankingsPage() {
                     {entry.raceName}
                   </Link>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -460,7 +544,14 @@ export function RankingsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {entries.map((entry) => (
+                  {filteredEntries.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-xs text-neutral-500">
+                        No athletes or races match &ldquo;{filterQuery.trim()}&rdquo; in this Top {entries.length}.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredEntries.map((entry) => (
                     <tr key={`${entry.rank}-${entry.runnerSlug}`} className="hover:bg-neutral-50/80">
                       <td className="px-4 py-3 font-mono-time text-xs font-extrabold text-neutral-500">
                         {entry.rank}
@@ -502,12 +593,16 @@ export function RankingsPage() {
                         {entry.pacePerKm ? `${entry.pacePerKm} /km` : '—'}
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-neutral-100 bg-neutral-50/60 px-4 py-2.5 text-[11px] font-medium text-neutral-500">
-              Showing each athlete&apos;s single fastest official finish in this category.
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 bg-neutral-50/60 px-4 py-2.5 text-[11px] font-medium text-neutral-500">
+              <span>Showing each athlete&apos;s single fastest official finish in this category.</span>
+              <span className="font-mono-time font-semibold text-neutral-600">
+                Showing {filteredEntries.length} of {entries.length}
+              </span>
             </div>
           </div>
         </div>

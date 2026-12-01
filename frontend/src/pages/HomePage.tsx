@@ -4,6 +4,7 @@ import {
   ChevronRight,
   MapPin,
   Radio,
+  RotateCcw,
   Search,
   Trophy,
   Users,
@@ -48,6 +49,7 @@ export function HomePage() {
   const [overview, setOverview] = useState<HomeOverview | null>(initialCached);
   const [loading, setLoading] = useState(!initialCached);
   const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -59,6 +61,10 @@ export function HomePage() {
   useEffect(() => {
     let active = true;
     const loadOverview = async () => {
+      if (!overview) {
+        setLoading(true);
+      }
+      setError(null);
       try {
         const data = await api.getHomeOverview();
         if (active) {
@@ -81,7 +87,7 @@ export function HomePage() {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloadTick]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -293,8 +299,16 @@ export function HomePage() {
       </section>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadTick((t) => t + 1)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-bold text-red-700 transition hover:bg-neutral-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
       )}
 
@@ -344,6 +358,23 @@ export function HomePage() {
               </Link>
             </div>
 
+            {overview.recentResults.length === 0 ? (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                <p className="text-sm font-semibold text-neutral-700">
+                  No recent finished races are highlighted yet.
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Browse the full Bulgarian race calendar and official results archive.
+                </p>
+                <Link
+                  to="/races"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#FC4C02] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#E04300]"
+                >
+                  Explore All Races
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ) : (
             <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
               {overview.recentResults.map((race) => {
                 const { day, month, year } = formatCompactDate(race.startDate);
@@ -461,6 +492,7 @@ export function HomePage() {
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Right Rail: All-Time Leaders & Upcoming Starts */}
@@ -500,6 +532,11 @@ export function HomePage() {
                     </div>
 
                     <div className="mt-2 space-y-1.5">
+                      {!item.menRunnerName && !item.womenRunnerName && (
+                        <div className="text-xs text-neutral-400">
+                          No official mark recorded yet
+                        </div>
+                      )}
                       {item.menRunnerName && (
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex min-w-0 items-center gap-1.5">

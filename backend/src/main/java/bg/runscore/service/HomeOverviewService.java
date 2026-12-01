@@ -207,31 +207,42 @@ public class HomeOverviewService {
     }
 
     private List<WinnerMark> findWinners(UUID distanceId, String rankingMode) {
-        return jdbcClient.sql("""
+        String sql = "distance".equals(rankingMode)
+                ? """
                         SELECT DISTINCT ON (run.gender)
                                run.gender,
                                CASE WHEN run.is_hidden THEN 'Hidden Runner' ELSE run.full_name END AS runner_name,
                                CASE WHEN run.is_hidden THEN NULL ELSE run.slug END AS runner_slug,
-                               CASE
-                                   WHEN :rankingMode = 'distance'
-                                       THEN ROUND(res.distance_achieved_km, 2)::TEXT || ' km'
-                                   ELSE format_duration_ms(res.finish_time_ms)
-                               END AS display_mark
+                               ROUND(res.distance_achieved_km, 2)::TEXT || ' km' AS display_mark
                         FROM results res
                         JOIN runners run ON run.id = res.runner_id
                         WHERE res.race_distance_id = :distanceId
                           AND run.gender IN ('M', 'F')
-                          AND (
-                              (:rankingMode = 'time' AND res.status = 'finished' AND res.finish_time_ms IS NOT NULL)
-                              OR
-                              (:rankingMode = 'distance' AND res.distance_achieved_km IS NOT NULL AND res.distance_achieved_km > 0)
-                          )
+                          AND res.distance_achieved_km IS NOT NULL
+                          AND res.distance_achieved_km > 0
                         ORDER BY run.gender ASC,
-                                 (CASE WHEN :rankingMode = 'distance' THEN res.distance_achieved_km END) DESC NULLS LAST,
+                                 res.distance_achieved_km DESC,
                                  res.finish_time_ms ASC NULLS LAST
-                        """)
+                        """
+                : """
+                        SELECT DISTINCT ON (run.gender)
+                               run.gender,
+                               CASE WHEN run.is_hidden THEN 'Hidden Runner' ELSE run.full_name END AS runner_name,
+                               CASE WHEN run.is_hidden THEN NULL ELSE run.slug END AS runner_slug,
+                               format_duration_ms(res.finish_time_ms) AS display_mark
+                        FROM results res
+                        JOIN runners run ON run.id = res.runner_id
+                        WHERE res.race_distance_id = :distanceId
+                          AND run.gender IN ('M', 'F')
+                          AND res.status = 'finished'
+                          AND res.finish_time_ms IS NOT NULL
+                          AND res.finish_time_ms > 0
+                        ORDER BY run.gender ASC,
+                                 res.finish_time_ms ASC
+                        """;
+
+        return jdbcClient.sql(sql)
                 .param("distanceId", distanceId)
-                .param("rankingMode", rankingMode)
                 .query((rs, rowNum) -> new WinnerMark(
                         rs.getString("gender"),
                         rs.getString("runner_name"),

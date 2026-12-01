@@ -28,4 +28,21 @@ class RankingsServiceTest {
         assertThatThrownBy(() -> RankingsService.normalizeGender("X"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void buildsValidSqlWithSpacedCategoryPredicateAndOptionalYearFilter() {
+        for (DistanceCategory category : DistanceCategory.values()) {
+            String allTimeSql = RankingsService.buildRankingsSql(category, null);
+            assertThat(allTimeSql)
+                    .contains("AND (" + category.getSqlPredicate() + ")")
+                    .doesNotContain("ANDrd")
+                    .doesNotContain(":year");
+
+            String yearSql = RankingsService.buildRankingsSql(category, 2025);
+            assertThat(yearSql)
+                    .contains("AND (" + category.getSqlPredicate() + ")")
+                    .contains(":year")
+                    .doesNotContain("ANDrd");
+        }
+    }
 }

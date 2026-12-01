@@ -34,6 +34,20 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('runhub_theme');
+          var resolved = 'light';
+          if (pref === 'dark' || pref === 'black' || pref === 'light') {
+            resolved = pref;
+          } else if (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            resolved = 'dark';
+          }
+          document.documentElement.dataset.theme = resolved;
+        } catch (e) {}
+      })();
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
