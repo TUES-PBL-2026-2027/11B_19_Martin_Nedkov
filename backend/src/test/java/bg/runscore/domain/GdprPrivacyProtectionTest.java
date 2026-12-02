@@ -45,4 +45,11 @@ class GdprPrivacyProtectionTest {
         assertThat(ResultSanityValidator.isMinorResult("5 km", "M18-29", 2005, 2026)).isFalse();
         assertThat(ResultSanityValidator.isMinorResult("5 km", "Open", 2011, 2026)).isTrue();
     }
+
+    @Test
+    void exemptsOwnerProfileFromMinorFilterWhileFilteringOthers() {
+        assertThat(ResultSanityValidator.isMinorResult("Мартин Недков", "5 km", "U18", 2009, 2026)).isFalse();
+        assertThat(ResultSanityValidator.isMinorResult("Martin Nedkov", "5 km", "U18", 2009, 2026)).isFalse();
+        assertThat(ResultSanityValidator.isMinorResult("Иван Петров", "5 km", "U18", 2009, 2026)).isTrue();
+    }
 }

@@ -136,7 +136,7 @@ public class TimingService {
             if (hasResultMetric) {
                 if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
                         || ResultSanityValidator.isMinorResult(
-                                distanceLabel, row.category(), sanitizeBirthYear(row.birthYear()), currentYear)) {
+                                row.fullName(), distanceLabel, row.category(), sanitizeBirthYear(row.birthYear()), currentYear)) {
                     continue;
                 }
                 totalFinishedInBatch++;
@@ -173,7 +173,7 @@ public class TimingService {
                     ? ResultSanityValidator.isPlausibleDistanceAchieved(row.distanceAchievedKm(), row.finishTime())
                     : ResultSanityValidator.isPlausibleRunningTime(distanceKm, row.gender(), row.finishTime());
             if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())
-                    || ResultSanityValidator.isMinorResult(distanceLabel, row.category(), safeBirthYear, currentYear)
+                    || ResultSanityValidator.isMinorResult(row.fullName(), distanceLabel, row.category(), safeBirthYear, currentYear)
                     || ResultSanityValidator.isNonRunningRoute(row.category())
                     || !plausible) {
                 skippedImplausible++;

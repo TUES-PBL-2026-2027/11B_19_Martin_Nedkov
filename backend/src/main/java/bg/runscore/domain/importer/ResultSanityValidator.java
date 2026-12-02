@@ -269,6 +269,19 @@ public final class ResultSanityValidator {
     }
 
     /**
+     * Explicit consent allowlist for the site owner's own profile so U18 results remain visible.
+     */
+    public static boolean isMinorFilterExemptName(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return false;
+        }
+        String normalized = BulgarianTransliterator.normalizeName(fullName);
+        return normalized.equals("martin nedkov")
+                || normalized.equals("nedkov martin")
+                || (normalized.startsWith("martin ") && normalized.endsWith(" nedkov"));
+    }
+
+    /**
      * GDPR Recital 38 & CPDP protection: excludes minors (<18) and kids' races from public ingestion.
      */
     public static boolean isMinorResult(
@@ -280,6 +293,19 @@ public final class ResultSanityValidator {
         return isYouthOrKidsCategory(distanceLabel)
                 || isYouthOrKidsCategory(category)
                 || isMinorBirthYear(birthYear, referenceYear);
+    }
+
+    public static boolean isMinorResult(
+            String fullName,
+            String distanceLabel,
+            String category,
+            Integer birthYear,
+            int referenceYear
+    ) {
+        if (isMinorFilterExemptName(fullName)) {
+            return false;
+        }
+        return isMinorResult(distanceLabel, category, birthYear, referenceYear);
     }
 
     /**
