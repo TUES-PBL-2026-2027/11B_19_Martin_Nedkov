@@ -631,6 +631,23 @@ public class PostgresRunnerRepository implements RunnerRepository {
     }
 
     @Override
+    public void overrideNationality(UUID runnerId, String nationality) {
+        if (nationality == null || nationality.isBlank()) {
+            return;
+        }
+        jdbcClient.sql("""
+                        UPDATE runners
+                        SET nationality = :nationality,
+                            updated_at = NOW()
+                        WHERE id = :id
+                          AND (nationality IS DISTINCT FROM :nationality)
+                        """)
+                .param("nationality", nationality)
+                .param("id", runnerId)
+                .update();
+    }
+
+    @Override
     public void updatePrivacy(UUID runnerId, boolean hidden) {
         jdbcClient.sql("UPDATE runners SET is_hidden = :hidden, updated_at = NOW() WHERE id = :id")
                 .param("hidden", hidden)

@@ -178,7 +178,13 @@ public class PostgresSyncRepository implements SyncRepository {
                                 AND (res.status = 'finished'
                                      OR (rd.ranking_mode = 'distance' AND res.distance_achieved_km > 0))
                           )
-                        ORDER BY r.start_date DESC
+                        ORDER BY
+                            CASE
+                                WHEN r.slug LIKE 'bgmajor%' OR r.slug LIKE 'sh%' THEN 0
+                                WHEN r.slug LIKE 'rt%' THEN 1
+                                ELSE 2
+                            END ASC,
+                            r.start_date DESC
                         """)
                 .query(this::mapSource)
                 .list();

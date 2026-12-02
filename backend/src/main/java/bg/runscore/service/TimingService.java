@@ -201,7 +201,10 @@ public class TimingService {
                 runnersCreated++;
             }
 
-            if (row.nationality() != null) {
+            String overrideNat = ResultSanityValidator.findKnownForeignNationalityOverride(normalizedName);
+            if (overrideNat != null) {
+                runnerRepository.overrideNationality(runner.getId(), overrideNat);
+            } else if (row.nationality() != null) {
                 String normalizedNat = ResultSanityValidator.normalizeNationality(row.nationality());
                 if (normalizedNat != null) {
                     runnerRepository.updateNationalityIfMissing(runner.getId(), normalizedNat);
@@ -261,21 +264,28 @@ public class TimingService {
         }
         int updated = 0;
         for (ParsedResultRow row : rows) {
-            if (row.nationality() == null) {
-                continue;
-            }
-            String normalizedNat = ResultSanityValidator.normalizeNationality(row.nationality());
-            if (normalizedNat == null || ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
+            if (ResultSanityValidator.isAnonymousPlaceholderName(row.fullName())) {
                 continue;
             }
             Integer safeBirthYear = sanitizeBirthYear(row.birthYear());
             String normalizedName = BulgarianTransliterator.normalizeName(row.fullName());
+            String overrideNat = ResultSanityValidator.findKnownForeignNationalityOverride(normalizedName);
+            String normalizedNat = overrideNat != null
+                    ? overrideNat
+                    : ResultSanityValidator.normalizeNationality(row.nationality());
+            if (normalizedNat == null) {
+                continue;
+            }
             Optional<Runner> existing = runnerRepository.findBestMatch(normalizedName, row.gender(), safeBirthYear);
             if (existing.isEmpty() && safeBirthYear != null) {
                 existing = runnerRepository.findBestMatch(normalizedName, row.gender(), null);
             }
             if (existing.isPresent()) {
-                runnerRepository.updateNationalityIfMissing(existing.get().getId(), normalizedNat);
+                if (overrideNat != null) {
+                    runnerRepository.overrideNationality(existing.get().getId(), overrideNat);
+                } else {
+                    runnerRepository.updateNationalityIfMissing(existing.get().getId(), normalizedNat);
+                }
                 updated++;
             }
         }

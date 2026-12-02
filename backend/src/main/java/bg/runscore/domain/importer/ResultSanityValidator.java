@@ -117,6 +117,26 @@ public final class ResultSanityValidator {
             Map.entry("BR", "BRA"), Map.entry("BRAZIL", "BRA")
     );
 
+    private static final Map<String, String> KNOWN_FOREIGN_NATIONALITY_OVERRIDES = Map.ofEntries(
+            Map.entry("ismail ssenyange", "UGA"),
+            Map.entry("ismail ssenadzhi", "UGA"),
+            Map.entry("ismail ssenandzhi", "UGA"),
+            Map.entry("ismail ssenandji", "UGA"),
+            Map.entry("ismail senandzhi", "UGA"),
+            Map.entry("ismail sennadzhi", "UGA"),
+            Map.entry("filipo trevizani", "ITA"),
+            Map.entry("filippo trevisani", "ITA"),
+            Map.entry("filippo trevizani", "ITA"),
+            Map.entry("filipo trevisani", "ITA"),
+            Map.entry("ahmed nasaf", "ITA"),
+            Map.entry("ahmed nasef", "ITA"),
+            Map.entry("ahmed naseb", "ITA"),
+            Map.entry("marija vrajic", "CRO"),
+            Map.entry("agnieszka kujach", "POL"),
+            Map.entry("siylwia kolecka", "POL"),
+            Map.entry("sylwia kolecka", "POL")
+    );
+
     private ResultSanityValidator() {
     }
 
@@ -368,6 +388,37 @@ public final class ResultSanityValidator {
             return cleaned;
         }
         return null;
+    }
+
+    /**
+     * Returns an explicit IOC nationality override for verified foreign athletes who registered
+     * locally as "BG"/"BUL" or raced in PDFs lacking a nationality column. Returns null otherwise.
+     */
+    public static String findKnownForeignNationalityOverride(String normalizedName) {
+        if (normalizedName == null || normalizedName.isBlank()) {
+            return null;
+        }
+        String cleaned = BulgarianTransliterator.normalizeName(normalizedName);
+        String direct = KNOWN_FOREIGN_NATIONALITY_OVERRIDES.get(cleaned);
+        if (direct != null) {
+            return direct;
+        }
+        if (cleaned.startsWith("ismail ") && (cleaned.contains("ssen") || cleaned.contains("senand"))) {
+            return "UGA";
+        }
+        return null;
+    }
+
+    /**
+     * Resolves an athlete's effective IOC nationality code, giving precedence to explicit known
+     * foreign overrides even when a timing feed reports "BG"/"BUL" or null.
+     */
+    public static String resolveNationality(String normalizedName, String rawNationality) {
+        String override = findKnownForeignNationalityOverride(normalizedName);
+        if (override != null) {
+            return override;
+        }
+        return normalizeNationality(rawNationality);
     }
 
     /**

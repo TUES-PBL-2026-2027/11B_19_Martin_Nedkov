@@ -159,4 +159,22 @@ class RaceSeriesAndSanityTest {
         assertThat(ResultSanityValidator.normalizeNationality("-")).isNull();
         assertThat(ResultSanityValidator.normalizeNationality("  ")).isNull();
     }
+
+    @Test
+    void overridesKnownForeignAthletesRegisteredAsBulgarian() {
+        assertThat(ResultSanityValidator.findKnownForeignNationalityOverride("ismail ssenyange")).isEqualTo("UGA");
+        assertThat(ResultSanityValidator.findKnownForeignNationalityOverride("Исмаил ССЕНАНДЖИ")).isEqualTo("UGA");
+        assertThat(ResultSanityValidator.findKnownForeignNationalityOverride("ismail ssenadzhi")).isEqualTo("UGA");
+        assertThat(ResultSanityValidator.resolveNationality("ismail ssenyange", "BG")).isEqualTo("UGA");
+        assertThat(ResultSanityValidator.resolveNationality("Исмаил ССЕНАНДЖИ", null)).isEqualTo("UGA");
+
+        assertThat(ResultSanityValidator.resolveNationality("filipo trevizani", "BUL")).isEqualTo("ITA");
+        assertThat(ResultSanityValidator.resolveNationality("ahmed nasaf", "BG")).isEqualTo("ITA");
+        assertThat(ResultSanityValidator.resolveNationality("marija vrajic", null)).isEqualTo("CRO");
+        assertThat(ResultSanityValidator.resolveNationality("agnieszka kujach", null)).isEqualTo("POL");
+        assertThat(ResultSanityValidator.resolveNationality("siylwia kolecka", null)).isEqualTo("POL");
+
+        assertThat(ResultSanityValidator.findKnownForeignNationalityOverride("ivo balabanov")).isNull();
+        assertThat(ResultSanityValidator.resolveNationality("ivo balabanov", "BG")).isEqualTo("BUL");
+    }
 }

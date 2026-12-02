@@ -276,13 +276,13 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
-                        if (emptyCompletedSynced > 0L) {
-                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
-                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
-                        }
                         if (needsNationalityBackfill) {
                             int natProcessed = syncOrchestratorService.backfillRunnerNationalities();
                             log.info("Background runner nationality backfill complete: {} records processed.", natProcessed);
+                        }
+                        if (emptyCompletedSynced > 0L) {
+                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
+                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
                         }
                         if (emptyCompletedTrailseries > 0L) {
                             var archiveSummary = raceDiscoveryService.backfillArchive(4, 30, true, "scheduled");
@@ -305,13 +305,13 @@ public class DatabaseBootstrapInitializer implements InitializingBean {
                 CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(4000L);
-                        if (emptyCompletedSynced > 0L) {
-                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
-                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
-                        }
                         if (needsNationalityBackfill) {
                             int natProcessed = syncOrchestratorService.backfillRunnerNationalities();
                             log.info("Background runner nationality backfill complete: {} records processed.", natProcessed);
+                        }
+                        if (emptyCompletedSynced > 0L) {
+                            int resynced = syncOrchestratorService.resyncEmptyCompletedSources();
+                            log.info("Background auto-resync of empty completed sources complete: {} finishers imported.", resynced);
                         }
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();

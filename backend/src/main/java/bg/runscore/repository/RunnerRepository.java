@@ -114,6 +114,9 @@ public interface RunnerRepository {
     default void updateNationalityIfMissing(UUID runnerId, String nationality) {
     }
 
+    default void overrideNationality(UUID runnerId, String nationality) {
+    }
+
     void updatePrivacy(UUID runnerId, boolean hidden);
 
     List<RunnerPbDto> findOfficialRacePersonalBests(UUID runnerId);
