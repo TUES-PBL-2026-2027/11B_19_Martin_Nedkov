@@ -9,6 +9,7 @@ import bg.runscore.domain.strava.StravaClaimMatcher.StravaActivitySample;
 import bg.runscore.dto.RunnerHistoryDto;
 import bg.runscore.dto.StravaStatusDto;
 import bg.runscore.dto.StravaSyncResponse;
+import bg.runscore.repository.PersonalRecordRepository;
 import bg.runscore.repository.RunnerRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +57,7 @@ public class StravaService {
     );
 
     private final RunnerRepository runnerRepository;
+    private final PersonalRecordRepository personalRecordRepository;
     private final JwtTokenService jwtTokenService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -66,6 +68,7 @@ public class StravaService {
 
     public StravaService(
             RunnerRepository runnerRepository,
+            PersonalRecordRepository personalRecordRepository,
             JwtTokenService jwtTokenService,
             ObjectMapper objectMapper,
             @Value("${app.strava.client-id:}") String clientId,
@@ -74,6 +77,7 @@ public class StravaService {
             @Value("${app.frontend-url:http://localhost:5173}") String frontendUrl
     ) {
         this.runnerRepository = runnerRepository;
+        this.personalRecordRepository = personalRecordRepository;
         this.jwtTokenService = jwtTokenService;
         this.objectMapper = objectMapper;
         this.clientId = clientId == null ? "" : clientId.trim();
@@ -315,7 +319,7 @@ public class StravaService {
                     ? LocalDate.parse(startDateLocal.substring(0, 10))
                     : LocalDate.now();
 
-            runnerRepository.insertPersonalRecord(
+            personalRecordRepository.insertPersonalRecord(
                     runner.getId(),
                     bucket.label(),
                     bucket.nominalKm(),

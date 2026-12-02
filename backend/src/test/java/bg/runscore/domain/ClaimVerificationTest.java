@@ -4,7 +4,7 @@ import bg.runscore.domain.auth.JwtTokenService;
 import bg.runscore.domain.strava.StravaClaimMatcher;
 import bg.runscore.domain.strava.StravaClaimMatcher.StravaActivitySample;
 import bg.runscore.dto.RunnerHistoryDto;
-import bg.runscore.service.RunnerService;
+import bg.runscore.service.RunnerClaimService;
 import bg.runscore.service.UnauthorizedException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -53,13 +53,13 @@ class ClaimVerificationTest {
 
     @Test
     void bibVerificationMatchesExactOrHashPrefixedBibOrFiveKmId() {
-        assertThat(RunnerService.matchesBibOrFiveKmId("42819", sampleHistory)).isTrue();
-        assertThat(RunnerService.matchesBibOrFiveKmId("#468", sampleHistory)).isTrue();
-        assertThat(RunnerService.matchesBibOrFiveKmId(" 468 ", sampleHistory)).isTrue();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId("42819", sampleHistory)).isTrue();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId("#468", sampleHistory)).isTrue();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId(" 468 ", sampleHistory)).isTrue();
 
-        assertThat(RunnerService.matchesBibOrFiveKmId("99999", sampleHistory)).isFalse();
-        assertThat(RunnerService.matchesBibOrFiveKmId("   ", sampleHistory)).isFalse();
-        assertThat(RunnerService.matchesBibOrFiveKmId(null, sampleHistory)).isFalse();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId("99999", sampleHistory)).isFalse();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId("   ", sampleHistory)).isFalse();
+        assertThat(RunnerClaimService.matchesBibOrFiveKmId(null, sampleHistory)).isFalse();
     }
 
     @Test

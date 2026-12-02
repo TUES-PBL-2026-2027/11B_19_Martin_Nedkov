@@ -17,6 +17,8 @@ import bg.runscore.dto.RunnerDirectoryPageDto;
 import bg.runscore.dto.RunnerProfileDto;
 import bg.runscore.dto.RunnerSummaryDto;
 import bg.runscore.dto.UpdateRunnerProfileRequest;
+import bg.runscore.service.PrivacyRequestService;
+import bg.runscore.service.RunnerClaimService;
 import bg.runscore.service.RunnerService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -41,10 +43,19 @@ import java.util.UUID;
 public class RunnerController {
 
     private final RunnerService runnerService;
+    private final RunnerClaimService runnerClaimService;
+    private final PrivacyRequestService privacyRequestService;
     private final JwtTokenService jwtTokenService;
 
-    public RunnerController(RunnerService runnerService, JwtTokenService jwtTokenService) {
+    public RunnerController(
+            RunnerService runnerService,
+            RunnerClaimService runnerClaimService,
+            PrivacyRequestService privacyRequestService,
+            JwtTokenService jwtTokenService
+    ) {
         this.runnerService = runnerService;
+        this.runnerClaimService = runnerClaimService;
+        this.privacyRequestService = privacyRequestService;
         this.jwtTokenService = jwtTokenService;
     }
 
@@ -71,7 +82,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
-        return runnerService.listClaimRequests(status);
+        return runnerClaimService.listClaimRequests(status);
     }
 
     @PostMapping("/claim-requests/{claimId}/review")
@@ -81,7 +92,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser reviewer = jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
-        return runnerService.reviewClaimRequest(claimId, request, reviewer);
+        return runnerClaimService.reviewClaimRequest(claimId, request, reviewer);
     }
 
     @GetMapping("/privacy-requests")
@@ -90,7 +101,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
-        return runnerService.listPrivacyRemovalRequests(status);
+        return privacyRequestService.listPrivacyRemovalRequests(status);
     }
 
     @PostMapping("/privacy-requests/{requestId}/review")
@@ -100,7 +111,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser reviewer = jwtTokenService.requireOrganizerOrAdmin(authorizationHeader);
-        return runnerService.reviewPrivacyRemovalRequest(requestId, request, reviewer);
+        return privacyRequestService.reviewPrivacyRemovalRequest(requestId, request, reviewer);
     }
 
     @PostMapping("/{slug}/privacy-request")
@@ -109,7 +120,7 @@ public class RunnerController {
             @PathVariable String slug,
             @Valid @RequestBody PrivacyRemovalRequestPayload request
     ) {
-        return runnerService.submitPrivacyRemovalRequest(slug, request);
+        return privacyRequestService.submitPrivacyRemovalRequest(slug, request);
     }
 
     @PostMapping
@@ -140,7 +151,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
-        return runnerService.claimRunner(slug, request, actor);
+        return runnerClaimService.claimRunner(slug, request, actor);
     }
 
     @PostMapping("/{slug}/claim-gpx")
@@ -150,7 +161,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
-        return runnerService.claimRunnerWithGpx(slug, request, actor);
+        return runnerClaimService.claimRunnerWithGpx(slug, request, actor);
     }
 
     @PostMapping("/{slug}/claim-request")
@@ -161,7 +172,7 @@ public class RunnerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         AuthenticatedUser actor = jwtTokenService.requireBearer(authorizationHeader);
-        return runnerService.submitManualClaimRequest(slug, request, actor);
+        return runnerClaimService.submitManualClaimRequest(slug, request, actor);
     }
 
     @PostMapping("/{slug}/results/{resultId}/unlink")
