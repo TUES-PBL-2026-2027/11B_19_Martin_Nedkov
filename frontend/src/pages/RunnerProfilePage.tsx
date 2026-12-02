@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { LoadingNotice } from '../components/LoadingNotice';
 import { StoryShareModal } from '../components/StoryShareModal';
@@ -41,7 +41,11 @@ const PRESET_DISTANCES = [
 
 export function RunnerProfilePage() {
   const { slug = '' } = useParams();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const fromRunnersSearch =
+    (location.state as { fromRunnersSearch?: string } | null)?.fromRunnersSearch ?? '';
+  const backToRunnersUrl = fromRunnersSearch ? `/runners${fromRunnersSearch}` : '/runners';
   const { user, openAuthModal, refreshMe } = useAuth();
 
   const [profile, setProfile] = useState<RunnerProfile | null>(null);
@@ -253,7 +257,7 @@ export function RunnerProfilePage() {
   if (error && !profile) {
     return (
       <div className="space-y-4">
-        <Link to="/runners" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FC4C02]">
+        <Link to={backToRunnersUrl} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FC4C02]">
           <ArrowLeft className="h-4 w-4" /> Back to runners
         </Link>
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -295,10 +299,10 @@ export function RunnerProfilePage() {
   return (
     <div className="space-y-5">
       <Link
-        to="/runners"
+        to={backToRunnersUrl}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> All Runners
+        <ArrowLeft className="h-3.5 w-3.5" /> {fromRunnersSearch ? 'Back to results' : 'All Runners'}
       </Link>
 
       {notice && (

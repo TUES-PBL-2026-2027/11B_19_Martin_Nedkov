@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { LoadingNotice } from '../components/LoadingNotice';
 import { useAuth } from '../context/AuthContext';
@@ -22,6 +22,21 @@ import { usePageMeta } from '../utils/seo';
 
 const PAGE_SIZE = 24;
 
+function getDirectoryCacheInfo(
+  query: string,
+  gender: string,
+  city: string,
+  claimedOnly: boolean,
+  page: number
+) {
+  const trimmed = query.trim();
+  const isDefault = !trimmed && !gender && city === 'All' && !claimedOnly && page === 1;
+  const cacheKey = isDefault
+    ? 'runners:dir:default'
+    : `runners:dir:${trimmed.toLowerCase()}|${gender}|${city}|${claimedOnly}|${page}`;
+  return { isDefault, cacheKey };
+}
+
 export function RunnersPage() {
   usePageMeta({
     title: 'Runners Directory — RunHub Bulgaria',
@@ -29,30 +44,71 @@ export function RunnersPage() {
       'Search thousands of Bulgarian runners, running clubs, best recorded times, and 3-year race histories across Bulgaria.',
     canonicalPath: '/runners',
   });
+  const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, openAuthModal, refreshMe } = useAuth();
-  const initialCachedDir = readCache<RunnerDirectoryPage>('runners:dir:default', 1000 * 60 * 60 * 12, true);
-  const [query, setQuery] = useState('');
-  const [gender, setGender] = useState('');
-  const [city, setCity] = useState('All');
-  const [claimedOnly, setClaimedOnly] = useState(false);
-  const [page, setPage] = useState(1);
+
+  const rawGender = searchParams.get('gender');
+  const gender = rawGender === 'M' || rawGender === 'F' ? rawGender : '';
+  const city = searchParams.get('city') || 'All';
+  const claimedOnly = searchParams.get('verified') === '1';
+  const rawPage = Number(searchParams.get('page'));
+  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+
+  const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+
+  useEffect(() => {
+    const urlQ = searchParams.get('q') ?? '';
+    setQuery((prev) => (prev === urlQ ? prev : urlQ));
+  }, [searchParams]);
+
+  const initialCache = getDirectoryCacheInfo(query, gender, city, claimedOnly, page);
+  const initialCachedDir = readCache<RunnerDirectoryPage>(
+    initialCache.cacheKey,
+    1000 * 60 * 60 * 12,
+    initialCache.isDefault
+  );
   const [directory, setDirectory] = useState<RunnerDirectoryPage | null>(initialCachedDir);
   const [loading, setLoading] = useState(!initialCachedDir);
   const [refreshing, setRefreshing] = useState(Boolean(initialCachedDir));
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
-  useEffect(() => {
-    setPage(1);
-  }, [query, gender, city, claimedOnly]);
+  const updateSearchParams = (updates: {
+    q?: string;
+    gender?: string;
+    city?: string;
+    verified?: boolean;
+    page?: number;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+    if (updates.q !== undefined) {
+      if (updates.q.length > 0) next.set('q', updates.q);
+      else next.delete('q');
+    }
+    if (updates.gender !== undefined) {
+      if (updates.gender) next.set('gender', updates.gender);
+      else next.delete('gender');
+    }
+    if (updates.city !== undefined) {
+      if (updates.city && updates.city !== 'All') next.set('city', updates.city);
+      else next.delete('city');
+    }
+    if (updates.verified !== undefined) {
+      if (updates.verified) next.set('verified', '1');
+      else next.delete('verified');
+    }
+    if (updates.page !== undefined) {
+      if (updates.page > 1) next.set('page', String(updates.page));
+      else next.delete('page');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let active = true;
-    const isDefault = !query.trim() && !gender && city === 'All' && !claimedOnly && page === 1;
-    const cacheKey = isDefault
-      ? 'runners:dir:default'
-      : `runners:dir:${query.trim().toLowerCase()}|${gender}|${city}|${claimedOnly}|${page}`;
+    const { isDefault, cacheKey } = getDirectoryCacheInfo(query, gender, city, claimedOnly, page);
     const cached = readCache<RunnerDirectoryPage>(cacheKey, 1000 * 60 * 60 * 12, isDefault);
     if (cached) {
       setDirectory(cached);
@@ -159,10 +215,27 @@ export function RunnersPage() {
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setQuery(next);
+              updateSearchParams({ q: next, page: 1 });
+            }}
             placeholder="Search runners, clubs, or cities..."
-            className="w-full bg-white py-3.5 pl-11 pr-4 text-sm text-neutral-900 placeholder-neutral-400 outline-none"
+            className="w-full bg-white py-3.5 pl-11 pr-10 text-sm text-neutral-900 placeholder-neutral-400 outline-none"
           />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery('');
+                updateSearchParams({ q: '', page: 1 });
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col gap-2 bg-neutral-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
@@ -172,7 +245,7 @@ export function RunnersPage() {
               <button
                 key={c}
                 type="button"
-                onClick={() => setCity(c)}
+                onClick={() => updateSearchParams({ city: c, page: 1 })}
                 className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                   city === c
                     ? 'bg-neutral-900 text-white'
@@ -195,7 +268,7 @@ export function RunnersPage() {
                 <button
                   key={g.key}
                   type="button"
-                  onClick={() => setGender(g.key)}
+                  onClick={() => updateSearchParams({ gender: g.key, page: 1 })}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     gender === g.key
                       ? 'bg-white text-neutral-900 shadow-xs'
@@ -209,7 +282,7 @@ export function RunnersPage() {
 
             <button
               type="button"
-              onClick={() => setClaimedOnly((prev) => !prev)}
+              onClick={() => updateSearchParams({ verified: !claimedOnly, page: 1 })}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 claimedOnly
                   ? 'bg-emerald-600 text-white'
@@ -261,6 +334,7 @@ export function RunnersPage() {
               <Link
                 key={runner.id}
                 to={`/runners/${runner.slug}`}
+                state={{ fromRunnersSearch: location.search }}
                 className="group flex items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 sm:p-4"
               >
                 <div className="flex min-w-0 items-center gap-3.5">
@@ -324,7 +398,7 @@ export function RunnersPage() {
                 <button
                   type="button"
                   disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => updateSearchParams({ page: Math.max(1, page - 1) })}
                   className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" /> Prev
@@ -335,7 +409,7 @@ export function RunnersPage() {
                 <button
                   type="button"
                   disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => updateSearchParams({ page: Math.min(totalPages, page + 1) })}
                   className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
                 >
                   Next <ChevronRight className="h-3.5 w-3.5" />
