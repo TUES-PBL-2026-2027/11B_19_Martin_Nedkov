@@ -469,4 +469,32 @@ class BulgarianSourcesDiscoveryTest {
                 new java.math.BigDecimal("10.0"), bg.runscore.domain.model.RaceTime.parse("00:30:13")
         )).isTrue();
     }
+
+    @Test
+    void unknownDistanceRoadEventUsesMainCourse8KmInsteadOfBogus10KmFallback() throws Exception {
+        RaceTimingBgDiscoverySource rtbg = new RaceTimingBgDiscoverySource(objectMapper);
+        String html = """
+                <html><head><title>Ямбол рън - 12.05.2024 - Времеизмерване | Race Timing BG</title></head>
+                <body><script>let rrp=new RRPublish(document.getElementById("divRRPublish"), 288001, "results");</script></body></html>
+                """;
+        DiscoveredRace race = rtbg.parseEventPage("https://racetimingbg.com/event/yambol-ran-12-05-2024/", html, false);
+        assertThat(race).isNotNull();
+        assertThat(race.distances()).hasSize(1);
+        assertThat(race.distances().get(0).label()).isEqualTo("Main Course");
+        assertThat(race.distances().get(0).distanceKm()).isEqualByComparingTo("8.00");
+
+        String configJson = """
+                {
+                  "contests": {
+                    "1": "Individual"
+                  }
+                }
+                """;
+        List<DiscoveredRace.DiscoveredDistance> contestDistances = rtbg.parseRaceResultContests(
+                "288001", "Ямбол рън 2024", RaceSurface.ROAD, configJson
+        );
+        assertThat(contestDistances).hasSize(1);
+        assertThat(contestDistances.get(0).label()).isEqualTo("Main Course");
+        assertThat(contestDistances.get(0).distanceKm()).isEqualByComparingTo("8.00");
+    }
 }

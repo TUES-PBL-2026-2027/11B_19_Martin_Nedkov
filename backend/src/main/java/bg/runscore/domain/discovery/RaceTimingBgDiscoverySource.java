@@ -196,7 +196,9 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         if (distances.isEmpty()) {
             BigDecimal guessedKm = parseDistanceKm(displayName);
             BigDecimal km = guessedKm != null ? guessedKm : inferFallbackDistanceKm(displayName, surface);
-            String label = km.stripTrailingZeros().toPlainString() + " km";
+            String label = guessedKm != null
+                    ? km.stripTrailingZeros().toPlainString() + " km"
+                    : "Main Course";
             String feedKey = (!rrEventId.isEmpty() && status == RaceStatus.COMPLETED) ? "my-raceresult" : null;
             String feedUrl = feedKey != null ? "https://my.raceresult.com/" + rrEventId + "/results" : null;
             distances = List.of(new DiscoveredRace.DiscoveredDistance(
@@ -304,7 +306,9 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
 
         if (byLabel.isEmpty() && fallbackContestId != null) {
             BigDecimal fallbackKm = inferFallbackDistanceKm(eventName + " " + fallbackContestLabel, surface);
-            String label = fallbackKm.stripTrailingZeros().toPlainString() + " km";
+            String label = surface == RaceSurface.CROSS_COUNTRY
+                    ? fallbackKm.stripTrailingZeros().toPlainString() + " km"
+                    : "Main Course";
             ContestDistanceGroup group = new ContestDistanceGroup(label, fallbackKm);
             group.contestIds.add(fallbackContestId);
             byLabel.put(label, group);
@@ -401,7 +405,7 @@ public class RaceTimingBgDiscoverySource implements RaceDiscoverySource {
         if (surface == RaceSurface.CROSS_COUNTRY) {
             return new BigDecimal("6.00");
         }
-        return new BigDecimal("10.00");
+        return new BigDecimal("8.00");
     }
 
     private void extractEventUrls(String html, Set<String> out, int maxToCollect) {
