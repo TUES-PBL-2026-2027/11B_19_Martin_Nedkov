@@ -69,7 +69,7 @@ runscore-bg/
 │   └── queries/
 │       ├── examples.sql        # Ready-to-run SQL demo queries
 │       └── explain_analyze.sql # EXPLAIN (ANALYZE, BUFFERS) index benchmark script
-├── backend/                    # Java 21 + Spring Boot 3 + raw PostgreSQL JDBC + 28 JUnit 5 tests
+├── backend/                    # Java 21 + Spring Boot 3 + raw PostgreSQL JDBC + 72 JUnit 5 tests
 │   ├── Dockerfile              # Multi-stage JDK 21 build -> JRE 21 Alpine runtime
 │   └── src/main/java/bg/runscore/
 │       ├── config/             # CORS, DATABASE_URL parser, cloud DB bootstrapper
@@ -113,7 +113,7 @@ Open **http://localhost:3000**. *(Add `--profile tools` to also launch pgAdmin a
 2. **Start Java 21 Backend (`:8085`):**
    ```powershell
    cd backend
-   .\mvnw.cmd test          # Run all 28 JUnit 5 unit tests
+   .\mvnw.cmd test          # Run all 72 JUnit 5 unit tests (22 test suites)
    .\mvnw.cmd spring-boot:run
    ```
 3. **Start React Frontend (`:5173`):**
@@ -126,7 +126,38 @@ Open **http://localhost:3000**. *(Add `--profile tools` to also launch pgAdmin a
 
 ---
 
-## 6. Documentation
+## 6. System Architecture (Layered One-Way Dependencies)
+
+The backend enforces strict one-way dependencies (**Presentation -> Business Logic -> Data Access -> PostgreSQL 16**). The UI and REST controllers contain zero business rules and zero SQL, and the data store sits behind repository interfaces so PostgreSQL can be swapped without touching services.
+
+```mermaid
+flowchart TB
+    UI["Presentation Layer<br/>React 19 PWA (frontend/) + REST Controllers (bg.runscore.controller)"]
+    SCHED["Scheduler<br/>RaceSyncScheduler (@Scheduled polling & discovery)"]
+    LOGIC["Business Logic Layer<br/>Services (bg.runscore.service) + OOP Domain (bg.runscore.domain)"]
+    REPO["Data Access Layer<br/>Repository Interfaces -> Postgres*Repository JDBC (bg.runscore.repository)"]
+    DB[("PostgreSQL 16<br/>13 tables in 3NF, views, triggers, pg_trgm indexes")]
+
+    UI -->|"REST JSON / DTOs"| LOGIC
+    SCHED -->|"triggers sync & discovery"| LOGIC
+    LOGIC -->|"depends on interfaces"| REPO
+    REPO -->|"parameterized Spring JDBC"| DB
+```
+
+---
+
+## 7. Design Patterns
+
+| Pattern | Problem | Why It Fits | Code Location |
+|---|---|---|---|
+| **Strategy** | Different race types rank finishers differently (lowest finish time vs. live checkpoint progress vs. furthest distance/laps in 24h/backyard ultras), and results arrive in multiple file formats (`CSV/TSV`, `PDF`). | Separates each ranking algorithm and parser behind a focused interface so new modes or formats plug in without modifying `TimingService` or existing strategies (Open/Closed Principle). | `RankingStrategy<T>` (`StandardFinishRankingStrategy`, `LiveCheckpointRankingStrategy`, `DistanceEnduranceRankingStrategy`) in `bg.runscore.domain.ranking`; `TimingImporter` (`CsvTimingImporter`, `PdfTimingImporter`) in `bg.runscore.domain.importer` |
+| **Adapter** | Bulgarian timing platforms (`5kmrun.bg`, `Tracksport.Live`, `my.raceresult.com`, `MYLAPS Sporthive`, `TrailSeries.bg`, `Race-Tracking.com`) expose incompatible HTML/JSON/CSV/PDF schemas and endpoints. | Translates each external timing feed and race calendar into a unified internal `SyncPayload` / `DiscoveredRace` contract, isolating `SyncOrchestratorService` and `RaceDiscoveryService` from third-party formats. | `TimingFeedProvider` implementations in `bg.runscore.domain.sync.*`; `RaceDiscoverySource` implementations in `bg.runscore.domain.discovery.*` |
+| **Factory Method / Registry** | Each race surface (`Road`, `Trail`, `Track`, `Cross Country`) requires its own concrete `Race` subclass with distinct surface difficulty calculations without hardcoding a `switch` statement in services or repositories. | `Race.registerRaceType(...)` + `Race.create(...)` dynamically instantiate the right polymorphic `Race` subclass from `RaceSurface`, keeping object creation decoupled and extensible. | `Race.registerRaceType(...)` & `Race.create(...)` in `bg.runscore.domain.model.Race` (`RoadRace`, `TrailRace`, `TrackRace`, `CrossCountryRace`) |
+| **Repository** | Business services need to load/persist races, runners, results, sync logs, and users without embedding raw SQL or coupling domain logic to PostgreSQL JDBC details. | Defines persistence contracts as pure Java interfaces consumed via constructor injection, allowing the JDBC implementation to evolve or be mocked in unit tests independently of business logic. | `RaceRepository`, `RunnerRepository`, `ResultRepository`, `SyncRepository`, `UserRepository` & `Postgres*Repository` in `bg.runscore.repository.*` |
+
+---
+
+## 8. Documentation
 
 - [Architecture, UML Class Diagram & ER Diagram](docs/architecture.md)
 - [PostgreSQL Design, Key Cardinalities & Indexing Report](docs/sql-report.md)
