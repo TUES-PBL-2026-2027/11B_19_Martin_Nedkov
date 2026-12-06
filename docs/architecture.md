@@ -8,10 +8,10 @@ This document covers the complete **5-phase multi-subject architecture** of **Ru
 
 | Phase | Subjects | Deliverables in Repository |
 |---|---|---|
-| **1. Plan** | **РС** (*Разработка на софтуер*) | Functional & Non-Functional Requirements (§2), UML Class Diagram (§4), 13-Table ER Diagram (§5), and REST API Specification (§6) in [architecture.md](file:///c:/Workspace/Career/runscore-bg/docs/architecture.md). |
-| **2. Code** | **БД + ООП** | **БД:** 13-table 3NF PostgreSQL 16 schema, 100% FK index coverage, partial & `pg_trgm` GIN indexes, views, triggers, and immutable SQL functions ([sql-report.md](file:///c:/Workspace/Career/runscore-bg/docs/sql-report.md), `db/init/01–21`). **ООП:** Java 21 + Spring Boot 3 layered backend following all 5 **SOLID** principles (§3), raw Spring JDBC (no ORM magic). |
+| **1. Plan** | **РС** (*Разработка на софтуер*) | Functional & Non-Functional Requirements (§2), UML Class Diagram (§5), 14-Table ER Diagram (§6), and REST API Specification (§7) in [architecture.md](file:///c:/Workspace/Career/runscore-bg/docs/architecture.md). |
+| **2. Code** | **БД + ООП** | **БД:** 14-table 3NF PostgreSQL 16 schema, 100% FK index coverage, partial & `pg_trgm` GIN indexes, views, triggers, and immutable SQL functions ([sql-report.md](file:///c:/Workspace/Career/runscore-bg/docs/sql-report.md), `db/init/01–30`). **ООП:** Java 21 + Spring Boot 3 layered backend following all 5 **SOLID** principles (§4), raw Spring JDBC (no ORM magic). |
 | **3. Build** | **ВОТ** (*Облачни технологии / DevOps*) | Multi-stage Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`) and `docker-compose.yml` running PostgreSQL 16 + Spring Boot API + Nginx-served React PWA. |
-| **4. Test** | **ООП + РС** | **53 JUnit 5 automated tests** across 19 test suites covering OOP polymorphism, SOLID/OCP extensibility, ranking strategies, CSV/PDF/JSON timing parsers, GPX claim verification, PBKDF2/JWT/email-code security, and pace sanity validation. |
+| **4. Test** | **ООП + РС** | **78 JUnit 5 automated tests** across 23 test suites covering OOP polymorphism, SOLID/OCP extensibility, ranking strategies, CSV/PDF/JSON timing parsers, GPX claim verification, GDPR/privacy filtering, PBKDF2/JWT/email-code security, and pace sanity validation. |
 | **5. Release** | **ВОТ** | **GitHub Actions CI** (`.github/workflows/ci.yml`: Java 21 JUnit + JAR build, PostgreSQL 16 migration + query verification, React + TypeScript build) and live cloud deployment on **Render** (Docker API + PostgreSQL) and **Vercel** (Frontend CDN). |
 
 ---
@@ -47,7 +47,7 @@ Java 21 + Spring Boot 3 Backend (:8085 on Render Docker)
   └── Repository Layer   (RaceRepository, RunnerRepository, ResultRepository, SyncRepository, UserRepository -> raw Spring JDBC SQL)
         │  JDBC (parameterized SQL + PostgreSQL Views, Functions & Triggers)
         ▼
-PostgreSQL 16 (13 Tables in 3NF, Render Managed DB / Docker :5433)
+PostgreSQL 16 (14 Tables in 3NF, Render Managed DB / Docker :5433)
 ```
 
 ---
@@ -223,7 +223,7 @@ classDiagram
 
 ---
 
-## 6. Entity-Relationship Diagram (PostgreSQL 16 — 13 Tables in 3NF)
+## 6. Entity-Relationship Diagram (PostgreSQL 16 — 14 Tables in 3NF)
 
 ```mermaid
 erDiagram
@@ -232,6 +232,8 @@ erDiagram
     USERS ||--o{ AUTH_TOKENS : "verifies / resets"
     USERS ||--o{ CLAIM_REQUESTS : "submits"
     RUNNERS ||--o{ CLAIM_REQUESTS : "claimed via"
+    RUNNERS ||--o{ PRIVACY_REMOVAL_REQUESTS : "opt-out via"
+    USERS ||--o{ PRIVACY_REMOVAL_REQUESTS : "reviews"
     RACES ||--o{ RACE_DISTANCES : "has distances"
     RACE_DISTANCES ||--o{ RESULTS : "has entries"
     RUNNERS ||--o{ RESULTS : "participates in"
@@ -325,6 +327,18 @@ erDiagram
         text method
         text status
         text proof_summary
+    }
+
+    PRIVACY_REMOVAL_REQUESTS {
+        uuid id PK
+        uuid runner_id FK
+        text requester_name
+        text requester_email
+        text reason
+        text status
+        uuid reviewed_by FK
+        timestamptz created_at
+        timestamptz reviewed_at
     }
 
     PERSONAL_RECORDS {

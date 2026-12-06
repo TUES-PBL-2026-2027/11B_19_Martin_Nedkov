@@ -6,7 +6,7 @@ This document summarizes the relational database architecture, normalization, in
 
 ## 1. Normalization (1NF → 2NF → 3NF)
 
-All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, and `15_email_verification_and_password_reset.sql` satisfy Third Normal Form (3NF):
+All **14 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profiles_and_prs.sql`, `05_auth.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, `15_email_verification_and_password_reset.sql`, and `29_gdpr_privacy_protection.sql` satisfy Third Normal Form (3NF):
 
 1. **First Normal Form (1NF):**
    - Every column holds an atomic value (durations are stored as integer milliseconds `finish_time_ms` / `elapsed_ms`, not comma-separated or unparsed strings).
@@ -36,11 +36,12 @@ All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `sync_sources` | `PK (id)`, `FK race_distance_id → race_distances(id) ON DELETE CASCADE` | `poll_interval_seconds >= 5`; `UNIQUE (race_distance_id, provider_key)` |
 | `sync_runs` | `PK (id)`, `FK sync_source_id → sync_sources(id) ON DELETE CASCADE` | `trigger_type IN ('scheduled', 'manual')`; `status IN ('success', 'failed', 'skipped')` |
 | `claim_requests` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE`, `FK user_id → users(id) ON DELETE CASCADE`, `FK reviewed_by → users(id) ON DELETE SET NULL` | `method IN ('gpx_upload', 'bib_verify', 'manual_review')`; `status IN ('pending', 'approved', 'rejected')`; partial `UNIQUE (runner_id, user_id) WHERE status = 'pending'` |
+| `privacy_removal_requests` | `PK (id)`, `FK runner_id → runners(id) ON DELETE CASCADE`, `FK reviewed_by → users(id) ON DELETE SET NULL` | `status IN ('pending', 'approved', 'rejected')`; partial `UNIQUE (runner_id, LOWER(requester_email)) WHERE status = 'pending'` |
 
 ### Relational Key & Cardinality Map
 
 - **1 : 1 (Optional Ownership):** `users (1) ↔ (0..1) runners` via `UNIQUE FK runners.user_id` — unifies race timing imports (`runners`) with optional claimed accounts (`users`).
-- **1 : N (Parent → Children):** `race_series → races`, `races → race_distances`, `race_distances → checkpoints`, `race_distances → sync_sources`, `sync_sources → sync_runs`, `runners → personal_records`.
+- **1 : N (Parent → Children):** `race_series → races`, `races → race_distances`, `race_distances → checkpoints`, `race_distances → sync_sources`, `sync_sources → sync_runs`, `runners → personal_records`, `runners → privacy_removal_requests`.
 - **N : M (Junction Tables with Attributes):**
   - `race_distances ↔ runners` resolved through `results` (`UNIQUE (race_distance_id, runner_id)` + `bib_number`, `status`, `finish_time_ms`, `category`).
   - `results ↔ checkpoints` resolved through `split_events` (`UNIQUE (result_id, checkpoint_id)` + `elapsed_ms`, `recorded_at`).
@@ -53,7 +54,7 @@ All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 
 ## 3. Indexing Strategy
 
-**100% of Foreign Keys** across all 13 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, and `15_email_verification_and_password_reset.sql`:
+**100% of Foreign Keys** across all 14 tables are covered by B-Tree indexes (either via dedicated FK indexes or leading composite key columns), alongside **partial** and **functional unique** indexes in `db/init/06_index_optimizations.sql`, `08_race_series_and_surfaces.sql`, `09_claims_and_runner_hub.sql`, `15_email_verification_and_password_reset.sql`, and `29_gdpr_privacy_protection.sql`:
 
 | Index Name | Table & Columns / Expression | Query Pattern Accelerated |
 |---|---|---|
@@ -79,6 +80,7 @@ All **13 tables** across `db/init/01_schema.sql`, `03_automation.sql`, `04_profi
 | `idx_runners_norm_gender_birth` | `runners (normalized_name, gender, birth_year)` | Disambiguated athlete matching during imports (separating same-name runners) |
 | `idx_claim_requests_status_created` | `claim_requests (status, created_at DESC)` | Admin pending profile-claim approval queue |
 | `idx_claim_requests_runner_id` / `user_id` / `reviewed_by` | `claim_requests` FK indexes + partial unique `(runner_id, user_id) WHERE status = 'pending'` | Full FK coverage & single-pending-claim enforcement |
+| `idx_privacy_removal_status_created` / `runner_id` / `reviewed_by` / `one_pending` | `privacy_removal_requests` queue/FK indexes + partial unique `(runner_id, LOWER(requester_email)) WHERE status = 'pending'` | Admin GDPR opt-out queue, 100% FK coverage & duplicate pending-request guard |
 | `idx_runners_*_trgm` & `idx_races_name_trgm` | `GIN (... gin_trgm_ops)` (`pg_trgm` extension) | Sub-10ms substring `ILIKE '%query%'` search across Cyrillic & Latin runner/club/race names |
 | `idx_runners_directory_fast` | `runners (is_hidden, races_count DESC, full_name ASC)` | Instant paginated Runners Hub sorting using trigger-maintained `runners.races_count` (`trg_results_sync_runner_races_count`) |
 | `idx_auth_tokens_user_type` & `idx_auth_tokens_active_hash` | `auth_tokens (user_id, token_type, created_at DESC)` + partial `(code_hash) WHERE used_at IS NULL` | FK index on `auth_tokens.user_id`, 60s resend cooldown checks, and fast single-use SHA-256 code lookup |
